@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="超星学习通【破解版】"
+           Manufacturer="StudyStudio Neo"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="8E4C7A2D-5B91-4F36-9A2E-6D81C3E4B7F2"
+           Language="2052"
+           Scope="perMachine"
+           InstallerVersion="500">
+
+    <SummaryInformation Description="超星学习通【破解版】安装程序"
+                        Manufacturer="StudyStudio Neo" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="系统中已安装更高版本的 [ProductName]，无需重复安装。" />
+
+    <!-- 单文件内嵌 CAB 压缩包，生成独立 .msi -->
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- 应用图标（用于「设置 -> 应用」、「控制面板 -> 程序和功能」及快捷方式） -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPCOMMENTS" Value="超星学习通【破解版】桌面客户端（内置独立 Python 3.12 运行环境）" />
+
+    <!-- 动态查询系统 BUILTIN\Users 组名（兼容所有语言版 Windows） -->
+    <util:QueryWindowsWellKnownSIDs />
+
+    <!-- 记住上次安装路径：覆盖升级时沿用原安装目录 -->
+    <Property Id="EXISTING_INSTALLDIR" Secure="yes">
+      <RegistrySearch Id="FindInstallDir"
+                      Root="HKLM"
+                      Key="Software\StudyStudioNeo\Xuexitong"
+                      Name="InstallDir"
+                      Type="raw" />
+    </Property>
+    <SetProperty Id="INSTALLFOLDER"
+                 Value="[EXISTING_INSTALLDIR]"
+                 After="AppSearch"
+                 Condition="EXISTING_INSTALLDIR AND NOT INSTALLDIR_OVERRIDE" />
+
+    <!--
+      仅在「真正卸载」时清理运行时产生的 data 目录与 config.json；
+      覆盖升级新版本时（UPGRADINGPRODUCTCODE 非空）保留用户配置与登录缓存。
+    -->
+    <Property Id="CLEANUP_DATADIR" Secure="yes" />
+    <SetProperty Id="CLEANUP_DATADIR"
+                 Value="[INSTALLFOLDER]data"
+                 Sequence="execute"
+                 Before="Wix4RemoveFoldersEx_X64"
+                 Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+
+    <SetProperty Id="CleanupConfigJson"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /c if exist &quot;[INSTALLFOLDER]config.json&quot; del /f /q &quot;[INSTALLFOLDER]config.json&quot;"
+                 Sequence="execute"
+                 Before="CleanupConfigJson"
+                 Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+
+    <CustomAction Id="CleanupConfigJson"
+                  BinaryRef="Wix4UtilCA_X64"
+                  DllEntry="WixQuietExec64"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="CleanupConfigJson"
+              Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <!-- 标准安装目录选择界面（跳过协议页：欢迎 -> 选择目录 -> 确认安装） -->
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.DialogBmpPath)" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerBmpPath)" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
+    <UI>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="1" />
+    </UI>
+
+    <!-- 目录结构：默认安装到 C:\Program Files\xuexitong cracked -->
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="xuexitong cracked" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppProgramMenuFolder" Name="超星学习通【破解版】" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <!-- 控制是否创建桌面快捷方式（默认创建，安装器勾选框可传 0 关闭） -->
+    <Property Id="CREATE_DESKTOP_SHORTCUT" Value="1" Secure="yes" />
+
+    <!-- 核心功能与组件 -->
+    <Feature Id="MainFeature" Title="超星学习通【破解版】" Level="1">
+      <ComponentRef Id="InstallFolderPermissionsAndState" />
+      <ComponentRef Id="AppShortcuts" />
+      <ComponentRef Id="DesktopShortcutComponent" />
+      <ComponentGroupRef Id="AppPayloadFiles" />
+    </Feature>
+
+    <!--
+      1. 记录安装路径到注册表
+      2. 安装时通过管理员权限向安装根目录授予 Users 组修改/读写权限（继承到 data 子目录），
+         使普通用户双击运行时可直接读写 config.json 与 data/ 而无需每次提权
+      3. 真正卸载时递归清理运行生成的 data 目录
+    -->
+    <Component Id="InstallFolderPermissionsAndState"
+               Directory="INSTALLFOLDER"
+               Guid="3F7A9C12-8D4B-4E51-B2A6-9C1E4F7D8201">
+      <RegistryValue Root="HKLM"
+                     Key="Software\StudyStudioNeo\Xuexitong"
+                     Name="InstallDir"
+                     Type="string"
+                     Value="[INSTALLFOLDER]"
+                     KeyPath="yes" />
+      <CreateFolder Directory="INSTALLFOLDER">
+        <util:PermissionEx User="[WIX_ACCOUNT_USERS]"
+                           GenericRead="yes"
+                           GenericWrite="yes"
+                           GenericExecute="yes"
+                           Delete="yes"
+                           DeleteChild="yes" />
+      </CreateFolder>
+      <util:RemoveFolderEx On="uninstall" Property="CLEANUP_DATADIR" />
+    </Component>
+
+    <!-- 开始菜单快捷方式 -->
+    <Component Id="AppShortcuts"
+               Directory="AppProgramMenuFolder"
+               Guid="6B1D5E84-2A93-4C17-8F50-1D4E7B9A3C22">
+      <Shortcut Id="StartMenuShortcut"
+                Name="超星学习通【破解版】"
+                Description="启动超星学习通【破解版】"
+                Target="[INSTALLFOLDER]xuexitong cracked.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon.ico" />
+      <RemoveFolder Id="RemoveAppProgramMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\StudyStudioNeo\Xuexitong"
+                     Name="ShortcutsInstalled"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <!-- 桌面快捷方式（可通过安装器勾选框控制是否创建） -->
+    <Component Id="DesktopShortcutComponent"
+               Directory="DesktopFolder"
+               Guid="9C3E7A15-4F82-4B61-A109-2E6D8C4F5A31"
+               Transitive="yes"
+               Condition="CREATE_DESKTOP_SHORTCUT = &quot;1&quot;">
+      <Shortcut Id="DesktopShortcut"
+                Name="超星学习通【破解版】"
+                Description="启动超星学习通【破解版】"
+                Target="[INSTALLFOLDER]xuexitong cracked.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon.ico" />
+      <RegistryValue Root="HKLM"
+                     Key="Software\StudyStudioNeo\Xuexitong"
+                     Name="DesktopShortcutInstalled"
+                     Type="integer"
+                     Value="1"
+                     KeyPath="yes" />
+    </Component>
+
+    <!-- 自动收录干净暂存目录中的全部程序文件与独立 runtime -->
+    <ComponentGroup Id="AppPayloadFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.StageDir)\**" />
+    </ComponentGroup>
+
+  </Package>
+</Wix>

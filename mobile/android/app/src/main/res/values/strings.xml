@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">超星学习通【破解版】</string>
+    <string name="live_channel_name">学习任务实时进度 (Live Updates)</string>
+    <string name="live_channel_desc">在状态栏胶囊、锁屏与通知栏顶部实时显示刷课进度、AI 作答状态并保持后台运行</string>
+    <string name="tab_browser">学习通</string>
+    <string name="tab_panel">控制台</string>
+    <string name="action_open">打开</string>
+    <string name="action_stop">停止任务</string>
+</resources>

@@ -1,0 +1,3 @@
+# neo/core 与 neo/web 均为纯 Python 标准库，零第三方依赖（Android/iOS/Termux 通用）
+# 仅 Windows 桌面端需要 pywebview（用于调用 Windows 系统自带 Edge WebView2，无需下载 Chromium 内核）
+pywebview>=5.0; sys_platform == "win32"

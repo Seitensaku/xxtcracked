@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>超星学习通【破解版】</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand">
+        <img class="brand-logo" src="/logo.png" alt="Logo" />
+        <span class="brand-title">超星学习通【破解版】</span>
+      </div>
+      <span id="platformBadge" class="badge">连接中...</span>
+    </header>
+
+    <nav class="tab-bar" id="tabBar" role="tablist" data-active-idx="0">
+      <button class="tab-btn active" data-tab="console" data-tab-idx="0">控制台</button>
+      <button class="tab-btn" data-tab="sign" data-tab-idx="1">签到</button>
+      <button class="tab-btn" data-tab="settings" data-tab-idx="2">账号与 AI 设置</button>
+      <span class="tab-indicator" aria-hidden="true"></span>
+    </nav>
+
+    <main class="tab-content">
+      <!-- ==================== TAB 1: 主控制台 ==================== -->
+      <section id="tab-console" class="tab-panel active">
+        <div class="card compact-nav" id="mobileNavCard">
+          <div class="nav-row">
+            <button id="btnNavBack" class="btn btn-sm" title="后退">←</button>
+            <button id="btnNavReload" class="btn btn-sm" title="刷新">↻</button>
+            <button id="btnNavHome" class="btn btn-sm" title="学习通首页">⌂</button>
+            <input id="inputNavUrl" class="input flex-1" type="text" placeholder="输入网址按回车跳转..." />
+            <button id="btnNavGo" class="btn btn-sm">前往</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">AI引擎</div>
+          <div class="form-row">
+            <label for="selectProvider">当前引擎</label>
+            <select id="selectProvider" class="input"></select>
+          </div>
+          <div class="meta-line" id="engineDetailLabel">加载中...</div>
+        </div>
+
+        <div class="card">
+          <div class="card-title-row">
+            <span class="card-title">任务执行</span>
+            <button id="btnDetectMode" class="btn btn-xs" title="重新检测当前页面属于章节/考试/作业模式">↻ 重新识别</button>
+          </div>
+
+          <div class="mode-banner" id="modeBanner">
+            <span id="modePill" class="mode-pill mode-other">浏览模式</span>
+            <span id="modeDetail" class="meta-line flex-1">请进入学习通章节、作业或考试页面</span>
+          </div>
+
+          <!-- 实时跳动秒表（思考/填写/视频任务时可见，防卡死焦虑） -->
+          <div id="stopwatchBox" class="stopwatch-box hidden">
+            <div class="stopwatch-left">
+              <span class="pulse-dot"></span>
+              <span id="stopwatchStage" class="stopwatch-stage">准备中...</span>
+            </div>
+            <div id="stopwatchClock" class="stopwatch-clock">00:00.0</div>
+          </div>
+
+          <div id="taskActionStack" class="action-stack hidden">
+            <div id="chapterMuteRow" class="chapter-mute-row hidden">
+              <button type="button" id="btnChapterMute" class="btn btn-sm chapter-mute-btn" aria-pressed="false">
+                开启软件静音
+              </button>
+            </div>
+            <div id="chapterActionGroup" class="chapter-group hidden">
+              <button id="btnChapterAuto" class="btn btn-success btn-lg">▶ 启动章节全自动（视频 + 弹题 + 测验自动提交）</button>
+              <label class="check-row" style="margin-top:4px;">
+                <input id="chkChapterAutoSubmit" type="checkbox" checked />
+                <span>章节测试完成后自动提交并跳转下一任务点</span>
+              </label>
+            </div>
+            <button id="btnSolve" class="btn btn-primary btn-lg hidden">▶ 提取当前页面题目并自动作答</button>
+            <label id="examAutoSubmitRow" class="check-row hidden" style="margin-top:2px;">
+              <input id="chkExamAutoSubmit" type="checkbox" />
+              <span>答案全部填入完成后自动提交作业</span>
+            </label>
+            <div id="examTimedSubmitBox" class="exam-timed-box hidden">
+              <label class="check-row">
+                <input id="chkExamTimedSubmit" type="checkbox" />
+                <span>定时自动交卷（到点且全卷做完后交卷）</span>
+              </label>
+              <div class="exam-timed-row">
+                <span class="exam-timed-label">开始考试后</span>
+                <input id="inputExamSubmitMinutes" class="input exam-min-input" type="number" min="0.5" max="300" step="1" value="30" />
+                <span class="exam-timed-label">分钟自动交卷</span>
+                <button type="button" id="btnExamTimedSubmitOnly" class="btn btn-xs" title="如答案已填写完毕，可直接启动定时交卷倒计时">仅定时交卷</button>
+              </div>
+            </div>
+            <button id="btnPauseSolve" class="btn btn-lg hidden">❚❚ 暂停当前任务</button>
+            <button id="btnStopSolve" class="btn btn-danger btn-lg hidden">■ 停止当前任务</button>
+          </div>
+        </div>
+
+        <div class="card log-card">
+          <div class="card-title-row">
+            <span class="card-title">运行日志</span>
+            <div class="log-header-actions">
+              <button type="button" id="btnExportLog" class="btn btn-xs" title="导出调试日志（含运行环境、脱敏配置与最近日志）">导出调试日志</button>
+              <button type="button" id="btnClearLog" class="btn btn-xs">清空</button>
+            </div>
+          </div>
+          <div id="logBox" class="log-box" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: 签到（置于中间） ==================== -->
+      <section id="tab-sign" class="tab-panel">
+        <div id="signMainView" class="sign-main-view">
+          <!-- 常开卡片：一键检测所有科目签到 + 弹出的待签到科目操作区 -->
+          <div class="card sign-detect-card" id="signDetectCard">
+            <div class="card-title-row">
+              <span class="card-title">签到检测</span>
+              <span id="signScanBadge" class="acc-status-pill">待检测</span>
+            </div>
+            <button id="btnDetectSigns" class="btn btn-primary btn-lg">🔍 一键检测所有科目是否存在签到</button>
+            <div id="signDetectStatus" class="status-text hidden"></div>
+            <div id="signActiveList" class="sign-active-list hidden"></div>
+          </div>
+
+          <div class="section-divider">签到类型</div>
+
+          <!-- 签到类型卡片（与签到设置、签到历史同级） -->
+          <div class="card sign-support-card" id="signSupportCard">
+            <div class="sign-support-row">
+              <div class="sign-support-tags">
+                <span class="sign-support-tag ok">普通</span>
+                <span class="sign-support-tag ok">二维码</span>
+                <span class="sign-support-tag ok">位置</span>
+                <span class="sign-support-tag ok">手势</span>
+                <span class="sign-support-tag ok">签到码</span>
+                <span class="sign-support-tag unsupported">不支持扫脸/拍照</span>
+              </div>
+              <button type="button" id="btnSignSupportMore" class="btn btn-xs sign-support-more-btn">了解更多</button>
+            </div>
+          </div>
+
+          <div class="section-divider">签到设置</div>
+
+          <!-- 签到设置卡片：位置签到（可展开/收回，支持多个预设位置 + 内置免登录中文地图选点） -->
+          <div class="card ai-card collapsed" id="signCardLocation">
+            <button type="button" class="ai-card-header" data-ai-toggle="sign-location">
+              <div class="ai-card-title-wrap">
+                <span class="ai-card-title">位置签到</span>
+              </div>
+              <div class="ai-card-right">
+                <span class="ai-card-summary" id="summarySignLocation">0 个预设位置</span>
+                <span class="ai-chevron">▸</span>
+              </div>
+            </button>
+            <div class="ai-card-collapse"><div class="ai-card-body">
+              <div id="signLocationList" class="account-list"></div>
+
+              <div class="account-add-box" id="signLocationForm">
+                <input id="cfgLocEditId" type="hidden" value="" />
+                <div class="form-row">
+                  <label for="cfgLocRemark">位置备注</label>
+                  <input id="cfgLocRemark" class="input" type="text" autocomplete="off" placeholder="仅自己可见，如：主楼 302 教室" />
+                </div>
+                <div class="form-row">
+                  <label for="cfgLocName">位置名称</label>
+                  <input id="cfgLocName" class="input" type="text" autocomplete="off" placeholder="老师能看到，如：XX大学第一教学楼" />
+                </div>
+                <div class="form-row">
+                  <label for="cfgLocCoords">位置坐标</label>
+                  <div class="inline-row flex-1">
+                    <input id="cfgLocCoords" class="input flex-1" type="text" autocomplete="off" placeholder="纬度,经度（可右侧地图选点）" />
+                    <button id="btnOpenBaiduMap" class="btn btn-sm" title="打开免登录地图选点并自动导入坐标">地图选点</button>
+                  </div>
+                </div>
+                <div class="inline-row">
+                  <button id="btnSaveSignLocation" class="btn btn-sm btn-primary flex-1">+ 保存位置</button>
+                  <button id="btnCancelEditLocation" class="btn btn-sm hidden">取消编辑</button>
+                </div>
+              </div>
+            </div></div>
+          </div>
+
+          <div class="section-divider">签到历史</div>
+
+          <!-- 签到历史（按科目分类，上次签到科目绿色高亮置顶，点击科目直接进入详情页） -->
+          <div class="card sign-history-card" id="signHistoryCard">
+            <div class="card-title-row">
+              <span class="card-title">按科目查看记录</span>
+              <span id="signHistoryCountBadge" class="acc-status-pill">暂无记录</span>
+            </div>
+            <div id="signHistoryCourseList" class="sign-history-course-list"></div>
+          </div>
+        </div>
+
+        <!-- 科目签到历史详情子页面（直接进入，非弹窗） -->
+        <div id="signHistoryDetailView" class="sign-history-detail hidden">
+          <div class="card sign-history-detail-head">
+            <div class="sign-history-detail-bar">
+              <button type="button" id="btnSignHistoryBack" class="btn btn-sm">← 返回</button>
+              <div class="sign-history-detail-meta">
+                <div id="signHistoryDetailTitle" class="sign-history-detail-title">科目名称</div>
+                <div id="signHistoryDetailSub" class="sign-history-detail-sub">共 0 次签到成功</div>
+              </div>
+            </div>
+          </div>
+          <div id="signHistoryRecordList" class="sign-history-record-list"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 账号与 AI 设置 ==================== -->
+      <section id="tab-settings" class="tab-panel">
+        <!-- 学习通多账号管理 -->
+        <div class="card">
+          <div class="card-title-row">
+            <span class="card-title">学习通账号配置</span>
+            <span id="activeAccountBadge" class="acc-status-pill">未登录</span>
+          </div>
+
+          <div id="accountSwitchNotice" class="status-text hidden"></div>
+
+          <div id="accountList" class="account-list"></div>
+        </div>
+
+        <!-- 添加新账号（折叠卡片） -->
+        <div class="card ai-card collapsed" data-ai-card="account-add" id="accountAddCard">
+          <button type="button" class="ai-card-header" data-ai-toggle="account-add">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">添加新账号</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryAccountAdd">点击展开填写</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgAccUser">手机号/学号</label>
+              <input id="cfgAccUser" class="input" type="text" autocomplete="off" placeholder="输入学习通账号" />
+            </div>
+            <div class="form-row">
+              <label for="cfgAccPass">登录密码</label>
+              <div class="pwd-input-wrap flex-1">
+                <input id="cfgAccPass" class="input pwd-input-field" type="password" autocomplete="off" placeholder="输入登录密码" />
+                <button type="button" class="pwd-eye-btn" data-pwd-toggle="cfgAccPass" title="显示密码" aria-label="显示密码" aria-pressed="false">
+                  <svg class="pwd-eye-icon pwd-eye-show" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="pwd-eye-icon pwd-eye-hide hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgAccRemark">备注（可选）</label>
+              <div class="inline-row flex-1">
+                <input id="cfgAccRemark" class="input flex-1" type="text" autocomplete="off" placeholder="如：本人 / 大号" />
+                <button id="btnAddAccount" class="btn btn-sm btn-primary">保存账号</button>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="section-divider">AI 引擎配置</div>
+
+        <!-- 1. DeepSeek API 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="deepseek" id="aiCardDeepseek">
+          <button type="button" class="ai-card-header" data-ai-toggle="deepseek">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">DeepSeek API</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryDeepseek">deepseek-chat</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgDsKey">API Key</label>
+              <input id="cfgDsKey" class="input" type="text" autocomplete="off" placeholder="sk-...（输入后自动检测连接并拉取模型）" />
+            </div>
+            <div class="form-row">
+              <label for="cfgDsModel">模型版本</label>
+              <div class="inline-row flex-1">
+                <select id="cfgDsModel" class="input flex-1"></select>
+                <button type="button" id="btnRefreshDs" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgDsEffort">思考深度</label>
+              <select id="cfgDsEffort" class="input"></select>
+            </div>
+            <div id="statusDeepseek" class="status-text">未检测（填写 API Key 后将自动检测连接并拉取可用模型）</div>
+            <div class="inline-row">
+              <button type="button" id="btnCheckDeepseek" class="btn btn-sm flex-1">检测连接并拉取模型</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 2. AGY CLI 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="agy" id="aiCardAgy">
+          <button type="button" class="ai-card-header" data-ai-toggle="agy">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">Antigravity (Gemini)</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryAgy">账号授权 CLI</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <!-- 内联下载进度条：即使卡片缩回也持续显示 -->
+          <div id="dlStripAgy" class="cli-dl-strip hidden">
+            <div class="cli-dl-row">
+              <span id="dlMsgAgy" class="cli-dl-msg">准备连接官方源...</span>
+              <button id="btnDlCancelAgy" class="btn btn-xs btn-danger" data-cli-cancel="agy">取消</button>
+              <button id="btnDlDismissAgy" class="btn btn-xs hidden" data-cli-dismiss="agy">关闭</button>
+            </div>
+            <div class="progress-track"><div id="dlBarAgy" class="progress-bar" style="width:0%"></div></div>
+          </div>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgAgySource">调用来源</label>
+              <select id="cfgAgySource" class="input"></select>
+            </div>
+            <div class="form-row hidden" id="rowAgyCustomPath">
+              <label for="cfgAgyPath">自定义路径</label>
+              <input id="cfgAgyPath" class="input" type="text" placeholder="填写 agy.exe 完整路径" />
+            </div>
+            <div class="form-row">
+              <label for="cfgAgyModel">选择模型</label>
+              <div class="inline-row flex-1">
+                <select id="cfgAgyModel" class="input flex-1"></select>
+                <button id="btnRefreshAgy" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgAgyEffort">思考深度</label>
+              <select id="cfgAgyEffort" class="input"></select>
+            </div>
+            <div id="statusAgy" class="status-text">未检测（点击“登录授权”将自动打开内置浏览器登录）</div>
+            <div class="btn-grid">
+              <button class="btn btn-sm btn-primary" data-cli-auth="agy">登录授权</button>
+              <button class="btn btn-sm" data-cli-check="agy">检测状态</button>
+              <button class="btn btn-sm" data-cli-install="agy" id="btnInstallAgy">按需下载</button>
+              <button class="btn btn-sm" data-cli-uninstall="agy" id="btnUninstallAgy">卸载内置</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 3. CODEX CLI 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="codex" id="aiCardCodex">
+          <button type="button" class="ai-card-header" data-ai-toggle="codex">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">Codex (ChatGPT)</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryCodex">账号授权 CLI</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div id="dlStripCodex" class="cli-dl-strip hidden">
+            <div class="cli-dl-row">
+              <span id="dlMsgCodex" class="cli-dl-msg">准备连接官方源...</span>
+              <button id="btnDlCancelCodex" class="btn btn-xs btn-danger" data-cli-cancel="codex">取消</button>
+              <button id="btnDlDismissCodex" class="btn btn-xs hidden" data-cli-dismiss="codex">关闭</button>
+            </div>
+            <div class="progress-track"><div id="dlBarCodex" class="progress-bar" style="width:0%"></div></div>
+          </div>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgCodexSource">调用来源</label>
+              <select id="cfgCodexSource" class="input"></select>
+            </div>
+            <div class="form-row hidden" id="rowCodexCustomPath">
+              <label for="cfgCodexPath">自定义路径</label>
+              <input id="cfgCodexPath" class="input" type="text" placeholder="填写 codex.exe 完整路径" />
+            </div>
+            <div class="form-row">
+              <label for="cfgCodexModel">选择模型</label>
+              <div class="inline-row flex-1">
+                <select id="cfgCodexModel" class="input flex-1"></select>
+                <button id="btnRefreshCodex" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgCodexEffort">思考深度</label>
+              <select id="cfgCodexEffort" class="input"></select>
+            </div>
+            <div id="statusCodex" class="status-text">未检测（点击“登录授权”将自动打开内置浏览器登录）</div>
+            <div class="btn-grid">
+              <button class="btn btn-sm btn-primary" data-cli-auth="codex">登录授权</button>
+              <button class="btn btn-sm" data-cli-check="codex">检测状态</button>
+              <button class="btn btn-sm" data-cli-install="codex" id="btnInstallCodex">按需下载</button>
+              <button class="btn btn-sm" data-cli-uninstall="codex" id="btnUninstallCodex">卸载内置</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 4. 千问 API 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="qwen" id="aiCardQwen">
+          <button type="button" class="ai-card-header" data-ai-toggle="qwen">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">千问 API</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryQwen">qwen-plus</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgQwenKey">API Key</label>
+              <input id="cfgQwenKey" class="input" type="text" autocomplete="off" placeholder="sk-...（阿里云百炼 API Key，输入后自动检测）" />
+            </div>
+            <div class="form-row">
+              <label for="cfgQwenModel">模型版本</label>
+              <div class="inline-row flex-1">
+                <select id="cfgQwenModel" class="input flex-1"></select>
+                <button type="button" id="btnRefreshQwen" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgQwenEffort">思考深度</label>
+              <select id="cfgQwenEffort" class="input"></select>
+            </div>
+            <div id="statusQwen" class="status-text">未检测（填写 API Key 后将自动检测连接并拉取可用模型）</div>
+            <div class="inline-row">
+              <button type="button" id="btnCheckQwen" class="btn btn-sm flex-1">检测连接并拉取模型</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 5. 智谱 API 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="zhipu" id="aiCardZhipu">
+          <button type="button" class="ai-card-header" data-ai-toggle="zhipu">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">智谱 API</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryZhipu">glm-4.5-flash</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgZhipuKey">API Key</label>
+              <input id="cfgZhipuKey" class="input" type="text" autocomplete="off" placeholder="填写智谱 BigModel API Key（输入后自动检测）" />
+            </div>
+            <div class="form-row">
+              <label for="cfgZhipuModel">模型版本</label>
+              <div class="inline-row flex-1">
+                <select id="cfgZhipuModel" class="input flex-1"></select>
+                <button type="button" id="btnRefreshZhipu" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgZhipuEffort">思考深度</label>
+              <select id="cfgZhipuEffort" class="input"></select>
+            </div>
+            <div id="statusZhipu" class="status-text">未检测（填写 API Key 后将自动检测连接并拉取可用模型）</div>
+            <div class="inline-row">
+              <button type="button" id="btnCheckZhipu" class="btn btn-sm flex-1">检测连接并拉取模型</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 6. 豆包 API 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="doubao" id="aiCardDoubao">
+          <button type="button" class="ai-card-header" data-ai-toggle="doubao">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">豆包 API</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryDoubao">doubao-seed-1-6-flash</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgDoubaoKey">API Key</label>
+              <input id="cfgDoubaoKey" class="input" type="text" autocomplete="off" placeholder="填写火山方舟 API Key（输入后自动检测）" />
+            </div>
+            <div class="form-row">
+              <label for="cfgDoubaoModel">模型版本</label>
+              <div class="inline-row flex-1">
+                <select id="cfgDoubaoModel" class="input flex-1"></select>
+                <button type="button" id="btnRefreshDoubao" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgDoubaoEffort">思考深度</label>
+              <select id="cfgDoubaoEffort" class="input"></select>
+            </div>
+            <div id="statusDoubao" class="status-text">未检测（填写 API Key 后将自动检测连接并拉取可用模型）</div>
+            <div class="inline-row">
+              <button type="button" id="btnCheckDoubao" class="btn btn-sm flex-1">检测连接并拉取模型</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 7. Kimi API 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="kimi" id="aiCardKimi">
+          <button type="button" class="ai-card-header" data-ai-toggle="kimi">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">Kimi API</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryKimi">kimi-k2.5</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgKimiKey">API Key</label>
+              <input id="cfgKimiKey" class="input" type="text" autocomplete="off" placeholder="sk-...（Moonshot API Key，输入后自动检测）" />
+            </div>
+            <div class="form-row">
+              <label for="cfgKimiModel">模型版本</label>
+              <div class="inline-row flex-1">
+                <select id="cfgKimiModel" class="input flex-1"></select>
+                <button type="button" id="btnRefreshKimi" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgKimiEffort">思考深度</label>
+              <select id="cfgKimiEffort" class="input"></select>
+            </div>
+            <div id="statusKimi" class="status-text">未检测（填写 API Key 后将自动检测连接并拉取可用模型）</div>
+            <div class="inline-row">
+              <button type="button" id="btnCheckKimi" class="btn btn-sm flex-1">检测连接并拉取模型</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 8. CLAUDE CLI 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="claude" id="aiCardClaude">
+          <button type="button" class="ai-card-header" data-ai-toggle="claude">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">Claude Code (Claude)</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryClaude">账号授权 CLI</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div id="dlStripClaude" class="cli-dl-strip hidden">
+            <div class="cli-dl-row">
+              <span id="dlMsgClaude" class="cli-dl-msg">准备连接官方源...</span>
+              <button id="btnDlCancelClaude" class="btn btn-xs btn-danger" data-cli-cancel="claude">取消</button>
+              <button id="btnDlDismissClaude" class="btn btn-xs hidden" data-cli-dismiss="claude">关闭</button>
+            </div>
+            <div class="progress-track"><div id="dlBarClaude" class="progress-bar" style="width:0%"></div></div>
+          </div>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgClaudeSource">调用来源</label>
+              <select id="cfgClaudeSource" class="input"></select>
+            </div>
+            <div class="form-row hidden" id="rowClaudeCustomPath">
+              <label for="cfgClaudePath">自定义路径</label>
+              <input id="cfgClaudePath" class="input" type="text" placeholder="填写 claude.exe 完整路径" />
+            </div>
+            <div class="form-row">
+              <label for="cfgClaudeModel">选择模型</label>
+              <select id="cfgClaudeModel" class="input"></select>
+            </div>
+            <div class="form-row">
+              <label for="cfgClaudeEffort">思考深度</label>
+              <select id="cfgClaudeEffort" class="input"></select>
+            </div>
+            <div id="statusClaude" class="status-text">未检测（点击“登录授权”将自动打开内置浏览器登录）</div>
+            <div class="btn-grid">
+              <button class="btn btn-sm btn-primary" data-cli-auth="claude">登录授权</button>
+              <button class="btn btn-sm" data-cli-check="claude">检测状态</button>
+              <button class="btn btn-sm" data-cli-install="claude" id="btnInstallClaude">按需下载</button>
+              <button class="btn btn-sm" data-cli-uninstall="claude" id="btnUninstallClaude">卸载内置</button>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="settings-footer-row">
+          <button type="button" id="btnReplayOnboarding" class="btn btn-xs">重新查看使用教程</button>
+        </div>
+        <div class="settings-cmd-note">
+          安全说明：使用 Antigravity (Gemini)、Claude Code 或 Codex 等本地 AI 命令行工具检测状态、刷新模型或答题时，屏幕上偶尔会弹出黑色命令行（CMD）窗口并在几秒内自动关闭。这是本地 AI 工具在后台临时启动推理服务或加载插件的正常现象，并非异常程序或安全风险，请放心使用。
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ==================== 初次启动使用教程（Win11 Fluent OOBE 引导） ==================== -->
+  <div id="onboardingOverlay" class="ob-overlay hidden" role="dialog" aria-modal="true" aria-label="初次使用引导">
+    <div class="ob-ambient" aria-hidden="true"></div>
+    <div class="ob-shell">
+      <div id="obTopBar" class="ob-topbar hidden">
+        <div class="ob-topbar-row">
+          <div class="ob-brand-mini">
+            <img src="/logo.png" alt="" class="ob-brand-mini-logo" />
+            <span>初次使用引导</span>
+          </div>
+          <span id="obStepPill" class="ob-step-pill">步骤 1 / 3</span>
+        </div>
+        <div class="ob-progress-track">
+          <div id="obProgressFill" class="ob-progress-fill" style="width:33%"></div>
+        </div>
+      </div>
+
+      <div id="obStageViewport" class="ob-viewport">
+        <!-- 阶段 0：开场亮点展示动画（不可跳过） -->
+        <section class="ob-stage" data-ob-stage="0" id="obStageIntro">
+          <div class="ob-hero">
+            <div class="ob-hero-logo-wrap">
+              <div class="ob-hero-glow"></div>
+              <img src="/logo.png" alt="Logo" class="ob-hero-logo" />
+            </div>
+            <h1 class="ob-hero-title">欢迎使用超星学习通助手</h1>
+            <p class="ob-hero-sub">更聪明、更省心的全自动学习与签到桌面工作台</p>
+          </div>
+
+          <div class="ob-feature-list">
+            <div class="ob-feature-card" style="--ob-delay: 420ms;">
+              <div class="ob-feature-badge">01</div>
+              <div class="ob-feature-body">
+                <div class="ob-feature-title">自动刷课 · 自动答题 · 自动考试</div>
+                <div class="ob-feature-desc">支持章节视频自动挂机与防切窗暂停保护，测验、作业、考试智能提取并自动填写作答。</div>
+              </div>
+            </div>
+
+            <div class="ob-feature-card ob-feature-highlight" style="--ob-delay: 860ms;">
+              <div class="ob-feature-badge">02</div>
+              <div class="ob-feature-body">
+                <div class="ob-feature-title">接入 DeepSeek、ChatGPT 等主流大模型</div>
+                <div class="ob-feature-desc">支持多模型自由切换与深度思考推理——<strong>模型越聪明，题目正确率越高</strong>。</div>
+              </div>
+            </div>
+
+            <div class="ob-feature-card" style="--ob-delay: 1300ms;">
+              <div class="ob-feature-badge">03</div>
+              <div class="ob-feature-body">
+                <div class="ob-feature-title">全场景一键智能签到</div>
+                <div class="ob-feature-desc">自动扫描全部课程签到活动，支持普通、位置、手势 AI 识图、签到码与扫码签到。</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ob-intro-action">
+            <div id="obIntroProgress" class="ob-intro-loading">
+              <span class="ob-intro-loading-bar"></span>
+            </div>
+            <button type="button" id="btnObStartSetup" class="btn btn-primary btn-lg ob-cta-btn ob-cta-locked" disabled>
+              开始初始配置 →
+            </button>
+          </div>
+        </section>
+
+        <!-- 阶段 1：记录学习通账号（可跳过 → AI 模型配置） -->
+        <section class="ob-stage" data-ob-stage="1" id="obStageAccount">
+          <div class="ob-step-head">
+            <h2 class="ob-step-title">记录学习通账号</h2>
+            <p class="ob-step-desc">输入常用账号密码后，打开软件即可自动填充登录，也可随时切换多账号。</p>
+          </div>
+
+          <div class="ob-card">
+            <div class="form-row">
+              <label for="obAccUser">手机号/学号</label>
+              <input id="obAccUser" class="input" type="text" autocomplete="off" placeholder="输入学习通登录账号" />
+            </div>
+            <div class="form-row">
+              <label for="obAccPass">登录密码</label>
+              <div class="pwd-input-wrap flex-1">
+                <input id="obAccPass" class="input pwd-input-field" type="password" autocomplete="off" placeholder="输入登录密码" />
+                <button type="button" class="pwd-eye-btn" data-pwd-toggle="obAccPass" title="显示密码" aria-label="显示密码" aria-pressed="false">
+                  <svg class="pwd-eye-icon pwd-eye-show" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="pwd-eye-icon pwd-eye-hide hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.77 21.77 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="obAccRemark">备注（可选）</label>
+              <input id="obAccRemark" class="input" type="text" autocomplete="off" placeholder="如：本人 / 大号" />
+            </div>
+          </div>
+
+          <div id="obSavedAccWrap" class="ob-saved-wrap hidden">
+            <div class="ob-mini-label">已记录的账号</div>
+            <div id="obSavedAccList" class="ob-chip-list"></div>
+          </div>
+
+          <div class="ob-soft-note">账号仅保存在本地配置文件中，也可先跳过，后续在「账号与 AI 设置」随时添加。</div>
+        </section>
+
+        <!-- 阶段 2：配置 AI 模型（动态读取后端全部可用接口，可跳过 → 常用地点） -->
+        <section class="ob-stage" data-ob-stage="2" id="obStageAi">
+          <div class="ob-step-head">
+            <h2 class="ob-step-title">配置 AI 答题模型</h2>
+            <p class="ob-step-desc">选择你偏好的推理引擎——<strong>模型越聪明，题目正确率越高</strong>。列表会随版本更新自动同步全部可用接口。</p>
+          </div>
+
+          <div id="obProviderList" class="ob-provider-list"></div>
+          <div id="obProviderConfigBox" class="ob-card ob-provider-config hidden"></div>
+
+          <div class="ob-soft-note">跳过此步将保留默认引擎，之后随时可在「账号与 AI 设置」中切换或完善授权。</div>
+        </section>
+
+        <!-- 阶段 3：添加常用签到地点（可跳过 → 结束动画） -->
+        <section class="ob-stage" data-ob-stage="3" id="obStageLocation">
+          <div class="ob-step-head">
+            <h2 class="ob-step-title">添加常用签到地点</h2>
+            <p class="ob-step-desc">提前收藏常去的教学楼、图书馆或宿舍坐标，遇到位置签到时可直接一键选用。</p>
+          </div>
+
+          <div class="ob-card">
+            <div class="form-row">
+              <label for="obLocRemark">位置备注</label>
+              <input id="obLocRemark" class="input" type="text" autocomplete="off" placeholder="仅自己可见，如：主楼 302" />
+            </div>
+            <div class="form-row">
+              <label for="obLocName">位置名称</label>
+              <input id="obLocName" class="input" type="text" autocomplete="off" placeholder="老师可见，如：XX大学第一教学楼" />
+            </div>
+            <div class="form-row">
+              <label for="obLocCoords">位置坐标</label>
+              <div class="inline-row flex-1">
+                <input id="obLocCoords" class="input flex-1" type="text" autocomplete="off" placeholder="纬度,经度（可右侧选点）" />
+                <button type="button" id="btnObOpenMap" class="btn btn-sm">地图选点</button>
+              </div>
+            </div>
+            <button type="button" id="btnObAddLoc" class="btn btn-sm btn-primary" style="width:100%;">+ 添加到常用地点</button>
+          </div>
+
+          <div class="ob-saved-wrap">
+            <div class="ob-mini-label">已添加的常用地点（<span id="obLocCount">0</span>）</div>
+            <div id="obLocList" class="ob-loc-list"></div>
+          </div>
+        </section>
+
+        <!-- 阶段 4：结束欢迎动画（不可跳过） -->
+        <section class="ob-stage" data-ob-stage="4" id="obStageOutro">
+          <div class="ob-outro-center">
+            <div class="ob-check-stage">
+              <span class="ob-ripple ob-ripple-1"></span>
+              <span class="ob-ripple ob-ripple-2"></span>
+              <div class="ob-check-circle">
+                <svg class="ob-check-svg" viewBox="0 0 52 52" aria-hidden="true">
+                  <path class="ob-check-path" d="M14 27.2 L22.2 35.4 L38.5 17.5" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+            </div>
+
+            <h2 class="ob-outro-title">一切就绪，开始体验吧</h2>
+            <p class="ob-outro-sub">你的超星学习通智能工作台已准备完毕，祝学习轻松高效！</p>
+
+            <div id="obOutroSummary" class="ob-outro-summary"></div>
+
+            <div class="ob-outro-action">
+              <button type="button" id="btnObFinish" class="btn btn-primary btn-lg ob-cta-btn ob-cta-locked" disabled>
+                立即开始体验
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 底部固定操作栏（仅步骤 1~3 显示；开场与结束动画段不提供跳过按钮） -->
+      <div id="obFooter" class="ob-footer hidden">
+        <button type="button" id="btnObBack" class="btn btn-sm ob-btn-back">← 上一步</button>
+        <div class="ob-footer-right">
+          <button type="button" id="btnObSkip" class="btn btn-sm ob-btn-skip">跳过此步</button>
+          <button type="button" id="btnObNext" class="btn btn-sm btn-primary ob-btn-next">保存并继续 →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 极简弹窗：一键账号登录授权（自动跳转内置浏览器并检测） ==================== -->
+  <div id="modalAuth" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span id="authTitle">账号登录授权</span>
+        <button id="btnAuthClose" class="btn btn-xs">取消</button>
+      </div>
+      <div class="modal-body">
+        <div id="authAlreadyLoggedBox" class="hidden">
+          <div class="auth-status-row">
+            <div id="authLoggedSummary" class="auth-stage-text">当前已登录</div>
+          </div>
+          <button type="button" id="btnAuthSwitchAccount" class="btn btn-primary btn-lg" style="margin-top:12px;">切换账号</button>
+        </div>
+
+        <div id="authFlowBox">
+          <div class="auth-status-row">
+            <span id="authSpinner" class="spinner"></span>
+            <div id="authStageText" class="auth-stage-text">正在获取登录授权地址...</div>
+          </div>
+          <div id="authFallbackRow" class="inline-row hidden" style="margin-top:10px;">
+            <button id="btnAuthReopenEmbedded" class="btn btn-sm flex-1">重新打开内置登录页</button>
+            <button id="btnAuthOpenExt" class="btn btn-sm flex-1">改用系统浏览器</button>
+          </div>
+          <details class="adv-details" style="margin-top:10px;">
+            <summary>查看详细日志（可选）</summary>
+            <pre id="authLogBox" class="output-box" style="height:110px;"></pre>
+          </details>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：共享屏幕 / 后置相机实时识别二维码签到 ==================== -->
+  <div id="modalScreenQr" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span id="screenQrModalTitle">共享屏幕识别签到二维码</span>
+        <button id="btnScreenQrClose" class="btn btn-xs">停止</button>
+      </div>
+      <div class="modal-body">
+        <div id="screenQrPreviewWrap" class="media-preview-wrap">
+          <video id="screenQrVideo" class="media-preview-video" autoplay playsinline muted></video>
+          <canvas id="screenQrPreviewCanvas" class="media-preview-canvas hidden"></canvas>
+        </div>
+        <div class="auth-status-row" style="margin-top:10px;">
+          <span class="spinner"></span>
+          <div id="screenQrStatus" class="auth-stage-text">正在实时扫描共享画面中的学习通签到二维码...</div>
+        </div>
+        <div id="screenQrHint" class="hint" style="margin-top:6px;">
+          提示：可与同班同学打视频电话并选择视频通话窗口共享，二维码出现后将自动提取 <code>enc</code> 并立即提交签到。
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：重要警告提示（如手势 AI 识别错误） ==================== -->
+  <div id="modalSignAlert" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span id="signAlertTitle">⚠ 签到提示</span>
+        <button id="btnSignAlertClose" class="btn btn-xs">我知道了</button>
+      </div>
+      <div class="modal-body">
+        <div id="signAlertText" class="sign-alert-text"></div>
+        <div class="inline-row" style="margin-top:12px;">
+          <button id="btnSignAlertOk" class="btn btn-primary flex-1">我知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：签到方式详细说明（了解更多） ==================== -->
+  <div id="modalSignSupport" class="modal hidden" role="dialog" aria-modal="true" aria-label="签到方式说明">
+    <div class="modal-card sign-guide-modal-card">
+      <div class="modal-header">
+        <span>签到方式说明</span>
+        <button type="button" id="btnSignSupportClose" class="btn btn-xs">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="sign-guide-list">
+          <div class="sign-guide-item">
+            <div class="sign-guide-head">
+              <span class="sign-guide-badge ok">支持</span>
+              <span class="sign-guide-name">普通签到</span>
+            </div>
+            <p class="sign-guide-desc">检测到签到后直接点击「立即签到」即可完成。</p>
+          </div>
+
+          <div class="sign-guide-item">
+            <div class="sign-guide-head">
+              <span class="sign-guide-badge ok">支持</span>
+              <span class="sign-guide-name">二维码签到</span>
+            </div>
+            <ul class="sign-guide-bullets">
+              <li><strong>上传照片</strong>：选择或上传含签到二维码的截图/照片，自动识别并提交。</li>
+              <li><strong>共享屏幕</strong>：实时识别屏幕画面中的动态二维码（可配合与同学打视频电话并共享通话画面，二维码刷新后自动秒签）。</li>
+              <li><strong>调用相机（仅手机版）</strong>：直接打开后置摄像头实时扫码签到。</li>
+            </ul>
+          </div>
+
+          <div class="sign-guide-item">
+            <div class="sign-guide-head">
+              <span class="sign-guide-badge ok">支持</span>
+              <span class="sign-guide-name">位置签到</span>
+            </div>
+            <ul class="sign-guide-bullets">
+              <li><strong>老师指定位置</strong>：若签到设置了指定地点与范围，会自动识别并提供「老师指定位置」一键选用。</li>
+              <li><strong>预设常用位置</strong>：可在「签到设置 → 位置签到」中提前收藏多个常用地点（如教学楼、图书馆），签到时一键选用。</li>
+            </ul>
+          </div>
+
+          <div class="sign-guide-item">
+            <div class="sign-guide-head">
+              <span class="sign-guide-badge ok">支持</span>
+              <span class="sign-guide-name">手势签到</span>
+            </div>
+            <ul class="sign-guide-bullets">
+              <li><strong>九宫格手绘</strong>：直接在页面 3×3 九宫格中拖动绘制手势提交。</li>
+              <li><strong>AI 拍照识图</strong>：上传手势图案照片，调用已配置的 AI 模型自动识别点位顺序并填入提交（需先配置支持识图的模型）。</li>
+            </ul>
+          </div>
+
+          <div class="sign-guide-item">
+            <div class="sign-guide-head">
+              <span class="sign-guide-badge ok">支持</span>
+              <span class="sign-guide-name">签到码签到</span>
+            </div>
+            <p class="sign-guide-desc">直接输入老师发布的 4~8 位数字签到码即可校验并提交。</p>
+          </div>
+
+          <div class="sign-guide-item unsupported">
+            <div class="sign-guide-head">
+              <span class="sign-guide-badge unsupported">不支持</span>
+              <span class="sign-guide-name">扫脸 / 拍照签到</span>
+            </div>
+            <p class="sign-guide-desc">学习通对扫脸与拍照签到启用了更严格的客户端加密与现场核验机制，本软件不支持代签，遇到此类签到请直接打开官方「学习通 App」现场完成。</p>
+          </div>
+        </div>
+        <div class="inline-row" style="margin-top:12px;">
+          <button type="button" id="btnSignSupportOk" class="btn btn-primary flex-1">我知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗：初次引导跳过账号提醒 ==================== -->
+  <div id="modalObSkipAcc" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>跳过账号填写提醒</span>
+        <button type="button" id="btnObSkipAccCancel" class="btn btn-xs">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="sign-alert-text">
+          如果跳过账号密码输入、后续改用页面扫码登录，可能会导致「签到模式」中的签到功能无法正常使用。
+        </div>
+        <p class="hint" style="margin-top:8px;">
+          建议先填写学习通账号与密码（仅保存在本地配置文件中），之后也可以随时在「账号与 AI 设置」中补充登录。
+        </p>
+        <div class="inline-row" style="margin-top:12px;">
+          <button type="button" id="btnObSkipAccBack" class="btn btn-primary flex-1">返回填写账号</button>
+          <button type="button" id="btnObSkipAccConfirm" class="btn flex-1">我已知晓，仍然跳过</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script src="/vendor/jsQR.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

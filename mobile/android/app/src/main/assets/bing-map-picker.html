@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>高德地图选点（免登录）</title>
+  <link rel="stylesheet" href="/vendor/leaflet.css" />
+  <style>
+    :root {
+      --bg: #fef7ff;
+      --surface: rgba(247, 242, 250, 0.96);
+      --surface-variant: #ece6f0;
+      --border: rgba(0, 0, 0, 0.10);
+      --text: #1d1b20;
+      --muted: #49454f;
+      --primary: #6750a4;
+      --on-primary: #ffffff;
+      --primary-container: #eaddff;
+      --on-primary-container: #21005d;
+      --primary-rgb: 103, 80, 164;
+      --shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+    }
+    :root[data-theme="dark"] {
+      --bg: #141218;
+      --surface: rgba(29, 27, 32, 0.96);
+      --surface-variant: #2b2930;
+      --border: rgba(255, 255, 255, 0.12);
+      --text: #e6e0e9;
+      --muted: #cac4d0;
+      --primary: #d0bcff;
+      --on-primary: #381e72;
+      --primary-container: #4f378b;
+      --on-primary-container: #eaddff;
+      --primary-rgb: 208, 188, 255;
+      --shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: "Roboto", system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+    }
+    .top-bar {
+      position: relative;
+      z-index: 900;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .search-row {
+      position: relative;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .search-input {
+      flex: 1;
+      min-width: 0;
+      height: 44px;
+      padding: 0 16px;
+      border-radius: 22px;
+      border: 1px solid var(--border);
+      background: var(--surface-variant);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    .search-input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.25);
+    }
+    .chip-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .chip-row::-webkit-scrollbar { display: none; }
+    .btn {
+      min-height: 36px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-variant);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .btn:disabled { opacity: 0.45; }
+    .btn-search {
+      height: 44px;
+      padding: 0 18px;
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+      border-color: transparent;
+    }
+    .btn-locate {
+      background: rgba(var(--primary-rgb), 0.14);
+      color: var(--primary);
+      border-color: rgba(var(--primary-rgb), 0.40);
+    }
+    .btn-chip.active {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+    }
+    .btn-primary {
+      min-height: 48px;
+      padding: 0 22px;
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+      font-size: 14px;
+    }
+    .results-box {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 6px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      box-shadow: var(--shadow);
+      max-height: 260px;
+      overflow-y: auto;
+      scrollbar-width: none;
+      padding: 6px;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+      z-index: 950;
+    }
+    .results-box::-webkit-scrollbar { display: none; }
+    .results-box.open { display: flex; }
+    .result-item {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 14px;
+    }
+    .result-item:active { background: var(--surface-variant); }
+    .result-name { font-weight: 700; font-size: 14px; }
+    .result-addr { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    #map {
+      flex: 1;
+      min-height: 240px;
+      width: 100%;
+      background: #1b222c;
+      z-index: 1;
+    }
+    .my-loc-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #1a73e8;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(26, 115, 232, 0.28), 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .bottom-bar {
+      z-index: 900;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .coord-main {
+      font-weight: 700;
+      font-size: 13.5px;
+      font-family: ui-monospace, "Roboto Mono", monospace;
+    }
+    .coord-sub {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bottom-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .bottom-actions .btn-primary { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <div class="top-bar">
+      <div class="search-row">
+        <input id="searchInput" class="search-input" type="search" placeholder="搜索学校、教学楼或地名（高德地图免登录）" />
+        <button id="btnSearch" class="btn btn-search">搜索</button>
+        <div id="resultsBox" class="results-box"></div>
+      </div>
+      <div class="chip-row">
+        <button id="btnGps" class="btn btn-locate">📍 我的位置</button>
+        <button id="btnLayerRoad" class="btn btn-chip active">标准中文地图</button>
+        <button id="btnLayerSat" class="btn btn-chip">卫星影像</button>
+      </div>
+    </div>
+
+    <div id="map"></div>
+
+    <div class="bottom-bar">
+      <div>
+        <div id="coordMain" class="coord-main">点击高德地图选点或拖动图钉微调</div>
+        <div id="coordSub" class="coord-sub">高德中文底图（免登录选点）· 自动转换为超星学习通标准百度 BD-09 坐标</div>
+      </div>
+      <div class="bottom-actions">
+        <button id="btnCancel" class="btn">关闭</button>
+        <button id="btnConfirm" class="btn btn-primary" disabled>确认导入坐标</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/vendor/leaflet.js"></script>
+  <script>
+    const PI = Math.PI;
+    const X_PI = PI * 3000.0 / 180.0;
+    const A = 6378245.0;
+    const EE = 0.00669342162296594323;
+
+    function outOfChina(lat, lon) {
+      return lon < 72.004 || lon > 137.8347 || lat < 0.8293 || lat > 55.8271;
+    }
+    function transformLat(x, y) {
+      let ret = -100.0 + 2.0 * x + 3.0 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+      ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+      ret += (20.0 * Math.sin(y * PI) + 40.0 * Math.sin(y / 3.0 * PI)) * 2.0 / 3.0;
+      ret += (160.0 * Math.sin(y / 12.0 * PI) + 320.0 * Math.sin(y * PI / 30.0)) * 2.0 / 3.0;
+      return ret;
+    }
+    function transformLon(x, y) {
+      let ret = 300.0 + x + 2.0 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+      ret += (20.0 * Math.sin(6.0 * x * PI) + 20.0 * Math.sin(2.0 * x * PI)) * 2.0 / 3.0;
+      ret += (20.0 * Math.sin(x * PI) + 40.0 * Math.sin(x / 3.0 * PI)) * 2.0 / 3.0;
+      ret += (150.0 * Math.sin(x / 12.0 * PI) + 300.0 * Math.sin(x / 30.0 * PI)) * 2.0 / 3.0;
+      return ret;
+    }
+    function wgs84ToGcj02(wgsLat, wgsLon) {
+      if (outOfChina(wgsLat, wgsLon)) return { lat: wgsLat, lon: wgsLon };
+      let dLat = transformLat(wgsLon - 105.0, wgsLat - 35.0);
+      let dLon = transformLon(wgsLon - 105.0, wgsLat - 35.0);
+      const radLat = wgsLat / 180.0 * PI;
+      let magic = Math.sin(radLat);
+      magic = 1 - EE * magic * magic;
+      const sqrtMagic = Math.sqrt(magic);
+      dLat = (dLat * 180.0) / ((A * (1 - EE)) / (magic * sqrtMagic) * PI);
+      dLon = (dLon * 180.0) / (A / sqrtMagic * Math.cos(radLat) * PI);
+      return { lat: wgsLat + dLat, lon: wgsLon + dLon };
+    }
+    function gcj02ToBd09(gcjLat, gcjLon) {
+      const z = Math.hypot(gcjLon, gcjLat) + 0.00002 * Math.sin(gcjLat * X_PI);
+      const theta = Math.atan2(gcjLat, gcjLon) + 0.000003 * Math.cos(gcjLon * X_PI);
+      return {
+        lat: z * Math.sin(theta) + 0.006,
+        lon: z * Math.cos(theta) + 0.0065
+      };
+    }
+
+    fetch("/api/bootstrap").then(r => r.json()).then(data => {
+      const info = data && data.theme_info;
+      if (!info) return;
+      const root = document.documentElement;
+      root.dataset.theme = info.theme || "dark";
+      if (info.primary) root.style.setProperty("--primary", info.primary);
+      if (info.on_primary) root.style.setProperty("--on-primary", info.on_primary);
+      if (info.primary_rgb) root.style.setProperty("--primary-rgb", info.primary_rgb);
+    }).catch(() => {});
+
+    document.getElementById("btnCancel").onclick = () => {
+      if (window.AndroidMapBridge && window.AndroidMapBridge.closePicker) {
+        window.AndroidMapBridge.closePicker();
+      }
+    };
+
+    try {
+      if (typeof L === "undefined") {
+        throw new Error("Leaflet 脚本未加载成功，请检查本地后端服务连接");
+      }
+
+      const roadLayer = L.tileLayer(
+        "https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}",
+        {
+          subdomains: "1234",
+          maxZoom: 18,
+          minZoom: 3,
+          attribution: "高德中文底图（免登录选点）"
+        }
+      );
+      const satLayer = L.layerGroup([
+        L.tileLayer(
+          "https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}",
+          { subdomains: "1234", maxZoom: 18, minZoom: 3, attribution: "高德中文底图（免登录选点）" }
+        ),
+        L.tileLayer(
+          "https://webst0{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}",
+          { subdomains: "1234", maxZoom: 18, minZoom: 3 }
+        )
+      ]);
+
+      const map = L.map("map", {
+        center: [34.817, 113.516],
+        zoom: 5,
+        layers: [roadLayer],
+        zoomControl: true
+      });
+      setTimeout(() => map.invalidateSize(), 200);
+
+      const pinIcon = L.divIcon({
+        className: "",
+        iconSize: [32, 40],
+        iconAnchor: [16, 40],
+        html: `<svg width="32" height="40" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M14 1C6.82 1 1 6.82 1 14C1 23.75 14 35 14 35C14 35 27 23.75 27 14C27 6.82 21.18 1 14 1Z" fill="#ef4444" stroke="#ffffff" stroke-width="2"/>
+          <circle cx="14" cy="14" r="5" fill="#ffffff"/>
+        </svg>`
+      });
+
+      const myLocIcon = L.divIcon({
+        className: "",
+        iconSize: [16, 16],
+        iconAnchor: [8, 8],
+        html: `<div class="my-loc-dot"></div>`
+      });
+
+      let marker = null;
+      let myLocMarker = null;
+      let myLocCircle = null;
+      let picked = { lat: "", lon: "", name: "" };
+
+      function showMyLocationBlueDot(gcjLat, gcjLon, accuracyMeters = 0) {
+        if (!myLocMarker) {
+          myLocMarker = L.marker([gcjLat, gcjLon], { icon: myLocIcon, interactive: false, zIndexOffset: -50 }).addTo(map);
+        } else {
+          myLocMarker.setLatLng([gcjLat, gcjLon]);
+        }
+        if (myLocCircle) {
+          map.removeLayer(myLocCircle);
+          myLocCircle = null;
+        }
+        if (accuracyMeters > 10 && accuracyMeters < 5000) {
+          myLocCircle = L.circle([gcjLat, gcjLon], {
+            radius: accuracyMeters,
+            color: "#1a73e8",
+            weight: 1,
+            fillColor: "#1a73e8",
+            fillOpacity: 0.12,
+            interactive: false
+          }).addTo(map);
+        }
+      }
+
+      function setPickedGcj(gcjLat, gcjLon, placeName = "", bdOverride = null) {
+        const bd = bdOverride || gcj02ToBd09(gcjLat, gcjLon);
+        picked.lat = bd.lat.toFixed(6);
+        picked.lon = bd.lon.toFixed(6);
+        if (placeName) picked.name = placeName;
+
+        if (!marker) {
+          marker = L.marker([gcjLat, gcjLon], { icon: pinIcon, draggable: true }).addTo(map);
+          marker.on("dragend", () => {
+            const pos = marker.getLatLng();
+            setPickedGcj(pos.lat, pos.lng, picked.name);
+          });
+        } else {
+          marker.setLatLng([gcjLat, gcjLon]);
+        }
+
+        document.getElementById("coordMain").textContent = `BD-09：${picked.lat}, ${picked.lon}`;
+        document.getElementById("coordSub").textContent = picked.name
+          ? `${picked.name}（可拖动红色图钉微调）`
+          : "已选定高德地图坐标（可拖动红色图钉微调）";
+        document.getElementById("btnConfirm").disabled = false;
+      }
+
+      function setLocateBusy(busy) {
+        const btn = document.getElementById("btnGps");
+        if (!btn) return;
+        btn.disabled = !!busy;
+        btn.textContent = busy ? "📍 定位中..." : "📍 我的位置";
+      }
+
+      async function fallbackIpLocate(reasonText) {
+        try {
+          const r = await fetch("/api/sign/map-locate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: "{}"
+          });
+          const data = await r.json();
+          if (data && data.ok) {
+            showMyLocationBlueDot(data.gcj_lat, data.gcj_lon, 0);
+            map.setView([data.gcj_lat, data.gcj_lon], 14, { animate: true });
+            setPickedGcj(data.gcj_lat, data.gcj_lon, data.label || "当前网络位置", {
+              lat: data.bd_lat,
+              lon: data.bd_lon
+            });
+            document.getElementById("coordSub").textContent =
+              `已通过网络定位到「${data.label || "当前区域"}」附近（放大后点击或拖动图钉微调）`;
+            return;
+          }
+        } catch (_) {}
+        document.getElementById("coordSub").textContent = `定位失败：${reasonText || "请开启手机定位并授权"}`;
+      }
+
+      window.onAndroidGpsResult = function (wgsLat, wgsLon, label, accuracyMeters) {
+        setLocateBusy(false);
+        const lat = Number(wgsLat);
+        const lon = Number(wgsLon);
+        const acc = Number(accuracyMeters || 0);
+        const gcj = wgs84ToGcj02(lat, lon);
+        const zoom = acc > 0 && acc <= 250 ? 17 : 15;
+        showMyLocationBlueDot(gcj.lat, gcj.lon, acc);
+        map.setView([gcj.lat, gcj.lon], zoom, { animate: true });
+        setPickedGcj(gcj.lat, gcj.lon, label || "手机当前位置");
+        document.getElementById("coordSub").textContent = acc > 0
+          ? `已定位到当前位置（精度约 ${Math.round(acc)} 米，可拖动红色图钉微调）`
+          : "已定位到当前位置（可拖动红色图钉微调）";
+      };
+
+      window.onAndroidGpsPendingPermission = function (msg) {
+        document.getElementById("coordSub").textContent = msg || "请在弹窗中授予定位权限，授权后将自动定位...";
+      };
+
+      window.onAndroidGpsError = function (msg) {
+        setLocateBusy(false);
+        fallbackIpLocate(msg);
+      };
+
+      map.on("click", (e) => {
+        document.getElementById("resultsBox").classList.remove("open");
+        setPickedGcj(e.latlng.lat, e.latlng.lng);
+      });
+
+      document.getElementById("btnLayerRoad").onclick = () => {
+        if (map.hasLayer(satLayer)) map.removeLayer(satLayer);
+        if (!map.hasLayer(roadLayer)) roadLayer.addTo(map);
+        document.getElementById("btnLayerRoad").classList.add("active");
+        document.getElementById("btnLayerSat").classList.remove("active");
+      };
+      document.getElementById("btnLayerSat").onclick = () => {
+        if (map.hasLayer(roadLayer)) map.removeLayer(roadLayer);
+        if (!map.hasLayer(satLayer)) satLayer.addTo(map);
+        document.getElementById("btnLayerSat").classList.add("active");
+        document.getElementById("btnLayerRoad").classList.remove("active");
+      };
+
+      document.getElementById("btnGps").onclick = () => {
+        setLocateBusy(true);
+        document.getElementById("coordSub").textContent = "正在定位你当前所在的位置...";
+        if (window.AndroidMapBridge && window.AndroidMapBridge.requestCurrentLocation) {
+          window.AndroidMapBridge.requestCurrentLocation();
+        } else {
+          setLocateBusy(false);
+          fallbackIpLocate("原生定位通道不可用");
+        }
+      };
+
+      async function doSearch() {
+        const q = document.getElementById("searchInput").value.trim();
+        if (!q) return;
+        const box = document.getElementById("resultsBox");
+        box.innerHTML = `<div class="result-item"><div class="result-addr">正在搜索「${q}」...</div></div>`;
+        box.classList.add("open");
+        try {
+          const r = await fetch("/api/sign/map-search", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ query: q })
+          });
+          const data = await r.json();
+          const places = (data && data.places) || [];
+          if (!places.length) {
+            box.innerHTML = `<div class="result-item"><div class="result-addr">未找到相关地点，请换个关键词</div></div>`;
+            return;
+          }
+          box.innerHTML = "";
+          places.forEach((p) => {
+            const btn = document.createElement("button");
+            btn.className = "result-item";
+            btn.innerHTML = `<div class="result-name">${p.name || ""}</div><div class="result-addr">${p.addr || ""}</div>`;
+            btn.onclick = () => {
+              box.classList.remove("open");
+              map.setView([p.gcj_lat, p.gcj_lon], 17, { animate: true });
+              setPickedGcj(p.gcj_lat, p.gcj_lon, p.name, { lat: p.bd_lat, lon: p.bd_lon });
+            };
+            box.appendChild(btn);
+          });
+        } catch (err) {
+          box.innerHTML = `<div class="result-item"><div class="result-addr">搜索失败：${err}</div></div>`;
+        }
+      }
+
+      document.getElementById("btnSearch").onclick = doSearch;
+      document.getElementById("searchInput").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") doSearch();
+      });
+      document.addEventListener("click", (e) => {
+        if (!e.target.closest(".search-row")) {
+          document.getElementById("resultsBox").classList.remove("open");
+        }
+      });
+
+      document.getElementById("btnConfirm").onclick = async () => {
+        if (!picked.lat || !picked.lon) return;
+        const btn = document.getElementById("btnConfirm");
+        btn.disabled = true;
+        btn.textContent = "正在导入...";
+        try {
+          await fetch("/api/sign/map-confirm", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(picked)
+          });
+          if (window.AndroidMapBridge && window.AndroidMapBridge.closePicker) {
+            window.AndroidMapBridge.closePicker();
+          }
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = "确认导入坐标";
+          document.getElementById("coordSub").textContent = `导入失败：${err}`;
+        }
+      };
+    } catch (e) {
+      document.getElementById("coordMain").textContent = "地图初始化异常";
+      document.getElementById("coordSub").textContent = String(e && e.message ? e.message : e);
+    }
+  </script>
+</body>
+</html>

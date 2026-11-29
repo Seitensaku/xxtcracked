@@ -1,0 +1,34 @@
+@'
+# 隐私与本地配置
+config.json
+data/
+GITHUB_HANDOFF.md
+mobile/android/local.properties
+*.p12
+*.jks
+*.keystore
+
+# 大体积压缩包与安装包
+*.zip
+*.exe
+*.msi
+*.apk
+*.aab
+runtime/
+tools/
+
+# Python 与 Android 编译缓存
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+mobile/release/
+mobile/android/.gradle/
+mobile/android/.idea/
+mobile/android/build/
+mobile/android/**/build/
+mobile/android/**/release/
+mobile/android/**/jniLibs/
+mobile/android/app/src/main/assets/glibc_soname_map.json
+'@ | Set-Content -Path .gitignore -Encoding UTF8

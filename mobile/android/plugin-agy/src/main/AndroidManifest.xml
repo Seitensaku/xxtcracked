@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Headless native CLI plugin APK (no launcher icon; executed by xxtcracked via nativeLibraryDir) -->
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:hasCode="false"
+        android:label="超星助手插件 - Antigravity" />
+</manifest>
