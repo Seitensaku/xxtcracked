@@ -1,21 +1,20 @@
-@'
 # 隐私与本地配置
-config.json
-data/
-GITHUB_HANDOFF.md
+/config.json
+/data/
+/GITHUB_HANDOFF.md
 mobile/android/local.properties
 *.p12
 *.jks
 *.keystore
 
-# 大体积压缩包与安装包
+# 大体积压缩包与安装包（请走 GitHub Releases）
 *.zip
 *.exe
 *.msi
 *.apk
 *.aab
-runtime/
-tools/
+/runtime/
+/tools/
 
 # Python 与 Android 编译缓存
 __pycache__/
@@ -31,4 +30,3 @@ mobile/android/**/build/
 mobile/android/**/release/
 mobile/android/**/jniLibs/
 mobile/android/app/src/main/assets/glibc_soname_map.json
-'@ | Set-Content -Path .gitignore -Encoding UTF8
