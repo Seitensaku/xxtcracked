@@ -8,15 +8,43 @@
 /* Begin PBXBuildFile section */
 		6C1A2A810000000000000001 /* StudyCompanionApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000011 /* StudyCompanionApp.swift */; };
 		6C1A2A810000000000000002 /* CourseBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000012 /* CourseBrowser.swift */; };
-		6C1A2A810000000000000003 /* StudyPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000013 /* StudyPlanView.swift */; };
+		6C1A2A810000000000000003 /* StudyWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000013 /* StudyWorkspace.swift */; };
+		6C1A2A810000000000000004 /* StudyBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000016; };
+		6C1A2A810000000000000005 /* PythonBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000017; };
+		6C1A2A810000000000000006 /* Python.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000019; };
+		6C1A2A810000000000000007 /* Python.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000019; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		6C1A2A810000000000000008 /* AISettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A81000000000000001A; };
+		6C1A2A810000000000000009 /* CourseDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A81000000000000001B; };
+		6C1A2A81000000000000000A /* ConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A81000000000000001D; };
+		6C1A2A81000000000000000B /* SignView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A81000000000000001E; };
+		6C1A2A81000000000000000C /* StudyActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A81000000000000001F; };
+		6C1A2A81000000000000000D /* StudyLiveActivities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000020; };
+		6C1A2A81000000000000000E /* StudyActivityAttributes.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A81000000000000001F; };
+		6C1A2A81000000000000000F /* StudyActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000024; };
+		6C1A2A810000000000000010 /* StudyActivityWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 6C1A2A810000000000000025; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		6C1A2A810000000000000011 /* StudyCompanionApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyCompanionApp.swift; sourceTree = "<group>"; };
 		6C1A2A810000000000000012 /* CourseBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseBrowser.swift; sourceTree = "<group>"; };
-		6C1A2A810000000000000013 /* StudyPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyPlanView.swift; sourceTree = "<group>"; };
+		6C1A2A810000000000000013 /* StudyWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyWorkspace.swift; sourceTree = "<group>"; };
 		6C1A2A810000000000000014 /* StudyCompanion.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StudyCompanion.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6C1A2A810000000000000015 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		6C1A2A810000000000000016 /* StudyBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyBackend.swift; sourceTree = "<group>"; };
+		6C1A2A810000000000000017 /* PythonBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = PythonBridge.m; sourceTree = "<group>"; };
+		6C1A2A810000000000000018 /* PythonBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PythonBridge.h; sourceTree = "<group>"; };
+		6C1A2A810000000000000019 /* Python.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = .runtime/Python.xcframework; sourceTree = "<group>"; };
+		6C1A2A81000000000000001A /* AISettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AISettings.swift; sourceTree = "<group>"; };
+		6C1A2A81000000000000001B /* CourseDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseDetailView.swift; sourceTree = "<group>"; };
+		6C1A2A81000000000000001C /* ios_backend.py */ = {isa = PBXFileReference; lastKnownFileType = text.script.python; path = ios_backend.py; sourceTree = "<group>"; };
+		6C1A2A81000000000000001D /* ConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConsoleView.swift; sourceTree = "<group>"; };
+		6C1A2A81000000000000001E /* SignView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignView.swift; sourceTree = "<group>"; };
+		6C1A2A81000000000000001F /* StudyActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyActivityAttributes.swift; sourceTree = "<group>"; };
+		6C1A2A810000000000000020 /* StudyLiveActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyLiveActivities.swift; sourceTree = "<group>"; };
+		6C1A2A810000000000000024 /* StudyActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudyActivityWidget.swift; sourceTree = "<group>"; };
+		6C1A2A810000000000000025 /* StudyActivityWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StudyActivityWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6C1A2A810000000000000026 /* Widget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
+		6C1A2A810000000000000028 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -24,7 +52,9 @@
 			isa = PBXGroup;
 			children = (
 				6C1A2A810000000000000022 /* StudyCompanion */,
+				6C1A2A810000000000000027 /* StudyActivityWidget */,
 				6C1A2A810000000000000015 /* App.xcconfig */,
+				6C1A2A810000000000000019 /* Python.xcframework */,
 				6C1A2A810000000000000023 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -34,15 +64,38 @@
 			children = (
 				6C1A2A810000000000000011 /* StudyCompanionApp.swift */,
 				6C1A2A810000000000000012 /* CourseBrowser.swift */,
-				6C1A2A810000000000000013 /* StudyPlanView.swift */,
+				6C1A2A810000000000000013 /* StudyWorkspace.swift */,
+				6C1A2A810000000000000016 /* StudyBackend.swift */,
+				6C1A2A810000000000000017 /* PythonBridge.m */,
+				6C1A2A810000000000000018 /* PythonBridge.h */,
+				6C1A2A81000000000000001A /* AISettings.swift */,
+				6C1A2A81000000000000001B /* CourseDetailView.swift */,
+				6C1A2A81000000000000001C /* ios_backend.py */,
+				6C1A2A81000000000000001D /* ConsoleView.swift */,
+				6C1A2A81000000000000001E /* SignView.swift */,
+				6C1A2A81000000000000001F /* StudyActivityAttributes.swift */,
+				6C1A2A810000000000000020 /* StudyLiveActivities.swift */,
 			);
 			path = StudyCompanion;
 			sourceTree = "<group>";
 		};
 		6C1A2A810000000000000023 /* Products */ = {
 			isa = PBXGroup;
-			children = (6C1A2A810000000000000014 /* StudyCompanion.app */,);
+			children = (
+				6C1A2A810000000000000014 /* StudyCompanion.app */,
+				6C1A2A810000000000000025 /* StudyActivityWidget.appex */,
+			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		6C1A2A810000000000000027 /* StudyActivityWidget */ = {
+			isa = PBXGroup;
+			children = (
+				6C1A2A810000000000000024 /* StudyActivityWidget.swift */,
+				6C1A2A810000000000000026 /* Widget.xcconfig */,
+				6C1A2A810000000000000028 /* Info.plist */,
+			);
+			path = StudyActivityWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -55,15 +108,47 @@
 				6C1A2A810000000000000041 /* Sources */,
 				6C1A2A810000000000000042 /* Frameworks */,
 				6C1A2A810000000000000043 /* Resources */,
+				6C1A2A810000000000000045 /* Embed Frameworks */,
+				6C1A2A810000000000000046 /* Embed App Extensions */,
+				6C1A2A810000000000000044 /* Bundle Python */,
 			);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (6C1A2A810000000000000034 /* PBXTargetDependency */,);
 			name = StudyCompanion;
 			productName = StudyCompanion;
 			productReference = 6C1A2A810000000000000014 /* StudyCompanion.app */;
 			productType = "com.apple.product-type.application";
 		};
+		6C1A2A810000000000000033 /* StudyActivityWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6C1A2A810000000000000063 /* Build configurations for Widget */;
+			buildPhases = (6C1A2A810000000000000047 /* Widget Sources */,);
+			buildRules = ();
+			dependencies = ();
+			name = StudyActivityWidget;
+			productName = StudyActivityWidget;
+			productReference = 6C1A2A810000000000000025 /* StudyActivityWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
+
+/* Begin PBXContainerItemProxy section */
+		6C1A2A810000000000000035 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 6C1A2A810000000000000032 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 6C1A2A810000000000000033;
+			remoteInfo = StudyActivityWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		6C1A2A810000000000000034 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 6C1A2A810000000000000033 /* StudyActivityWidget */;
+			targetProxy = 6C1A2A810000000000000035 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXProject section */
 		6C1A2A810000000000000032 /* Project object */ = {
@@ -82,7 +167,10 @@
 			productRefGroup = 6C1A2A810000000000000023 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
-			targets = (6C1A2A810000000000000031 /* StudyCompanion */,);
+			targets = (
+				6C1A2A810000000000000031 /* StudyCompanion */,
+				6C1A2A810000000000000033 /* StudyActivityWidget */,
+			);
 		};
 /* End PBXProject section */
 
@@ -93,7 +181,24 @@
 			files = (
 				6C1A2A810000000000000001 /* StudyCompanionApp.swift in Sources */,
 				6C1A2A810000000000000002 /* CourseBrowser.swift in Sources */,
-				6C1A2A810000000000000003 /* StudyPlanView.swift in Sources */,
+				6C1A2A810000000000000003 /* StudyWorkspace.swift in Sources */,
+				6C1A2A810000000000000004 /* StudyBackend.swift in Sources */,
+				6C1A2A810000000000000005 /* PythonBridge.m in Sources */,
+				6C1A2A810000000000000008 /* AISettings.swift in Sources */,
+				6C1A2A810000000000000009 /* CourseDetailView.swift in Sources */,
+				6C1A2A81000000000000000A /* ConsoleView.swift in Sources */,
+				6C1A2A81000000000000000B /* SignView.swift in Sources */,
+				6C1A2A81000000000000000C /* StudyActivityAttributes.swift in Sources */,
+				6C1A2A81000000000000000D /* StudyLiveActivities.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6C1A2A810000000000000047 /* Widget Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6C1A2A81000000000000000E /* StudyActivityAttributes.swift in Widget Sources */,
+				6C1A2A81000000000000000F /* StudyActivityWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -103,7 +208,7 @@
 		6C1A2A810000000000000042 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
-			files = ();
+			files = (6C1A2A810000000000000006 /* Python.xcframework in Frameworks */,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
@@ -117,13 +222,47 @@
 		};
 /* End PBXResourcesBuildPhase section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		6C1A2A810000000000000045 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (6C1A2A810000000000000007 /* Python.xcframework in Embed Frameworks */,);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6C1A2A810000000000000046 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (6C1A2A810000000000000010 /* StudyActivityWidget.appex in Embed App Extensions */,);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		6C1A2A810000000000000044 /* Bundle Python */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = ();
+			name = "Bundle Python";
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "/bin/bash \"$PROJECT_DIR/bundle-python.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
 /* Begin XCBuildConfiguration section */
 		6C1A2A810000000000000051 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				ENABLE_TESTABILITY = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -136,7 +275,7 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 5.0;
@@ -145,6 +284,8 @@
 		};
 		6C1A2A810000000000000053 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = 6C1A2A810000000000000015 /* App.xcconfig */; buildSettings = {}; name = Debug; };
 		6C1A2A810000000000000054 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = 6C1A2A810000000000000015 /* App.xcconfig */; buildSettings = {}; name = Release; };
+		6C1A2A810000000000000055 /* Debug */ = {isa = XCBuildConfiguration; baseConfigurationReference = 6C1A2A810000000000000026 /* Widget.xcconfig */; buildSettings = {}; name = Debug; };
+		6C1A2A810000000000000056 /* Release */ = {isa = XCBuildConfiguration; baseConfigurationReference = 6C1A2A810000000000000026 /* Widget.xcconfig */; buildSettings = {}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -157,6 +298,12 @@
 		6C1A2A810000000000000062 /* Build configurations for target */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (6C1A2A810000000000000053 /* Debug */, 6C1A2A810000000000000054 /* Release */,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6C1A2A810000000000000063 /* Build configurations for Widget */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (6C1A2A810000000000000055 /* Debug */, 6C1A2A810000000000000056 /* Release */,);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

@@ -30,3 +30,21 @@ mobile/android/**/build/
 mobile/android/**/release/
 mobile/android/**/jniLibs/
 mobile/android/app/src/main/assets/glibc_soname_map.json
+
+# --- macOS & Xcode ---
+.DS_Store
+build/
+DerivedData/
+xcuserdata/
+*.xcuserdatad
+*.xcuserstate
+*.ipa
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+*.p12
+*.cer
+*.mobileprovision
+Pods/
+.build/
+.swiftpm/
