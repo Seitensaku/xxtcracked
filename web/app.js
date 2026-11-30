@@ -134,6 +134,7 @@ const state = {
   signHistory: [],
   signHistoryDetailCourse: "",
   browserMuted: true,
+  wallpaper: createWallpaperState(),
 };
 
 const $ = (id) => document.getElementById(id);
@@ -146,6 +147,7 @@ function applyTheme(themeOrInfo) {
       : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     root.dataset.theme = mode;
     root.dataset.mica = themeOrInfo.transparent ? "on" : "off";
+    syncMaterialAppearance();
     if (typeof themeOrInfo.animations === "boolean") {
       root.dataset.motion = themeOrInfo.animations ? "on" : "reduced";
     }
@@ -340,6 +342,7 @@ function setSolveUi(taskState) {
   const paused = isObj ? !!(taskState.paused && running) : false;
   state.solving = running;
   state.paused = paused;
+  wpSyncPlayback();
   syncActionButtonsVisibility();
 
   if (running) {
@@ -829,11 +832,17 @@ function collectConfigFromForm() {
     next[spec.modelField] = $(spec.modelEl)?.value || spec.defaultModel;
     next[spec.effortField] = $(spec.effortEl)?.value || "medium";
   }
+  // These settings have independent save endpoints; stale AI forms must not
+  // overwrite a wallpaper or material selected while a request was in flight.
+  for (const key of Object.keys(next)) {
+    if (key === "ui_material" || key.startsWith("wallpaper_")) delete next[key];
+  }
   return next;
 }
 
 function applyConfigToUi(cfg) {
   state.config = cfg;
+  applyAppearanceConfig(cfg);
 
   const apiEffOpts = state.presets.api_efforts || state.presets.deepseek_efforts || [];
   const defaultEff = apiEffOpts.some((o) => o.value === "medium")
@@ -1252,7 +1261,7 @@ function flashAutoSaved(text = "✓ 已自动保存") {
 async function saveConfigQuiet(logSave = false) {
   const cfg = collectConfigFromForm();
   const res = await api("/api/config", "POST", { ...cfg, _log_save: logSave });
-  state.config = res.config;
+  state.config = { ...res.config, ...appearanceConfigFields(state.config) };
   refreshAvailableProviderSelects({ syncConfig: false });
   flashAutoSaved();
 }
@@ -1277,6 +1286,8 @@ function connectSse() {
         $("inputNavUrl").value = evt.data.url || "";
       } else if (evt.type === "theme") {
         applyTheme(evt.data);
+      } else if (evt.type === "window_drag") {
+        setWindowDragging(!!evt.data?.active);
       } else if (evt.type === "page_mode") {
         applyPageMode(evt.data);
       } else if (evt.type === "solve_state") {
@@ -1294,6 +1305,7 @@ function connectSse() {
         renderSignHistory();
       } else if (evt.type === "config_updated" && evt.data && typeof evt.data === "object") {
         state.config = evt.data;
+        applyAppearanceConfig(state.config);
         syncAgyModels(
           state.agyOrder.length ? state.agyOrder : state.presets.agy_order,
           Object.keys(state.agyGroups || {}).length ? state.agyGroups : state.presets.agy_groups,
@@ -4475,6 +4487,8 @@ async function init() {
   bindEvents();
   bindSignEvents();
   bindOnboardingEvents();
+  bindWallpaperEvents();
+  bindAppearanceEvents();
   initModalStateObserver();
   try {
     const data = await api("/api/bootstrap");
@@ -4530,6 +4544,7 @@ async function init() {
     syncUninstallButtons();
     if (data.page_mode) applyPageMode(data.page_mode);
     setSolveUi(data.task_state || data.solving);
+    initWallpaper(data);
 
     // 恢复正在进行中的内联 CLI 下载进度条
     const installs = data.cli_installs || {};

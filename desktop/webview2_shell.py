@@ -3,7 +3,7 @@
 Features:
 - Full Windows 11 Fluent Design integration: live sync with Windows Dark/Light mode,
   7-shade system AccentPalette, Transparency Effects toggle, and Animation Effects toggle
-- Native Windows 11 22H2+ DWM Mica backdrop (DWMWA_SYSTEMBACKDROP_TYPE = 2, Win11 Settings style)
+- Selectable Windows 11 22H2+ Mica / Acrylic material, with synchronized toolbar painting
   composited transparently behind the right-side HTML WebView2 panel, with automatic
   opaque Fluent fallback when Windows transparency effects are disabled
 - Left pane : Chaoxing browser (persistent cookies, cross-origin iframe tracking, CDP screenshots)
@@ -28,6 +28,8 @@ from core.bridge import BrowserBridge, CHAOXING_HOME_URL, FrameInfo, PipelineCon
 from core.config import load_config
 from core.paths import NEO_ROOT, PROFILE_DIR, event_bus, log
 from core.scripts import build_always_foreground_init_js
+from desktop.windows_material import apply_acrylic_backdrop, set_client_alpha
+from desktop.windows_controls import _coalesce_mousemove_x
 
 
 def _rgb_to_hex(r: int, g: int, b: int) -> str:
@@ -193,6 +195,7 @@ def read_windows_theme_info() -> dict[str, Any]:
     on_primary = _contrast_text_for_rgb(pr, pg, pb)
     return {
         "theme": "dark" if is_dark else "light",
+        "material": load_config().get("ui_material", "mica"),
         "transparent": can_mica,
         "animations": is_windows_animations_enabled(),
         "accent": pal["base"],
@@ -214,12 +217,17 @@ class _DwmMargins(ctypes.Structure):
     ]
 
 
-def apply_dwm_window_backdrop(hwnd: int, is_dark: bool, enable_mica: bool = True) -> bool:
-    """Apply Windows 11 dark/light titlebar, native rounded corners, and Win11 Settings Mica (2) backdrop."""
+def apply_dwm_window_backdrop(
+    hwnd: int, is_dark: bool, enable_mica: bool = True, material: str = "mica"
+) -> bool:
+    """Apply the selected material, clearing the other policy on every switch."""
     if not hwnd:
         return False
     mica_ok = False
     try:
+        # Mica and AccentPolicy must never own the same client surface.
+        apply_acrylic_backdrop(hwnd, is_dark, enabled=False)
+        set_client_alpha(hwnd, enabled=False)
         dwmapi = ctypes.windll.dwmapi
         dark_val = ctypes.c_int(1 if is_dark else 0)
         # Attribute 20 (Win10 2004+ / Win11), fallback to 19
@@ -241,11 +249,17 @@ def apply_dwm_window_backdrop(hwnd: int, is_dark: bool, enable_mica: bool = True
             if enable_mica:
                 margins = _DwmMargins(-1, -1, -1, -1)
                 dwmapi.DwmExtendFrameIntoClientArea(ctypes.c_void_p(hwnd), ctypes.byref(margins))
-                backdrop = ctypes.c_int(2)
+                backdrop = ctypes.c_int(1 if material == "acrylic" else 2)
                 hr_bd = dwmapi.DwmSetWindowAttribute(
                     ctypes.c_void_p(hwnd), 38, ctypes.byref(backdrop), ctypes.sizeof(backdrop)
                 )
-                mica_ok = hr_bd == 0
+                if material == "acrylic":
+                    set_client_alpha(hwnd, enabled=True)
+                    mica_ok = apply_acrylic_backdrop(hwnd, is_dark)
+                    if not mica_ok:
+                        set_client_alpha(hwnd, enabled=False)
+                else:
+                    mica_ok = hr_bd == 0
             else:
                 margins = _DwmMargins(0, 0, 0, 0)
                 dwmapi.DwmExtendFrameIntoClientArea(ctypes.c_void_p(hwnd), ctypes.byref(margins))
@@ -335,6 +349,7 @@ class WebView2Bridge(BrowserBridge):
         self._map_picker_opener: Any = None
         self._onboarding_toggler: Any = None
         self._file_saver: Any = None
+        self._theme_refresher: Any = None
         self._muted: bool = bool(load_config().get("browser_muted", True))
 
     def attach_shell_handlers(
@@ -642,6 +657,10 @@ class WebView2Bridge(BrowserBridge):
     def get_system_theme_info(self) -> dict[str, Any]:
         return read_windows_theme_info()
 
+    def refresh_appearance(self) -> None:
+        if self._theme_refresher:
+            self._run_on_ui(self._theme_refresher)
+
     def get_chaoxing_cookies(self, timeout: float = 10.0) -> list[dict[str, Any]]:
         """Extract all live Chaoxing/Cldisk cookies (domain-aware, including HttpOnly) via CDP."""
         if not self.is_available():
@@ -781,7 +800,7 @@ def launch_desktop_shell(
     clr.AddReference(str(lib_dir / "Microsoft.Web.WebView2.WinForms.dll"))
 
     from Microsoft.Win32 import SystemEvents  # type: ignore
-    from System import Action, Array, Environment, Single, String  # type: ignore
+    from System import Action, Array, Boolean, Environment, Object, Single, String  # type: ignore
     from System.Drawing import (  # type: ignore
         Color,
         Font,
@@ -810,6 +829,7 @@ def launch_desktop_shell(
         Application,
         BorderStyle,
         Button,
+        ControlStyles,
         Cursors,
         DialogResult,
         DockStyle,
@@ -886,22 +906,58 @@ def launch_desktop_shell(
             splitter.IsSplitterFixed = True
             splitter_drag = {"active": False, "hover": False, "offset": 0}
 
-            def enable_double_buffer(ctrl: Any) -> None:
+            def enable_double_buffer(ctrl: Any, enabled: bool = True) -> None:
                 try:
                     prop = ctrl.GetType().GetProperty(
                         "DoubleBuffered",
                         BindingFlags.Instance | BindingFlags.NonPublic,
                     )
                     if prop is not None:
-                        prop.SetValue(ctrl, True, None)
+                        prop.SetValue(ctrl, enabled, None)
                 except Exception:
                     pass
+
+            def configure_chrome_paint(ctrl: Any) -> None:
+                # These controls paint their entire surface, including alpha, in
+                # Paint. Suppress the separate GDI background erase: it can be
+                # presented as a black rectangle before the glass paint arrives.
+                styles = ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw
+                setter = ctrl.GetType().GetMethod(
+                    "SetStyle", BindingFlags.Instance | BindingFlags.NonPublic
+                )
+                setter.Invoke(ctrl, Array[Object]([styles, Boolean(True)]))
+
+            def preserve_child_surfaces(ctrl: Any) -> None:
+                # A native parent must not erase the HWND surfaces hosted below
+                # it. Let WebView2 retain and composite its own valid content.
+                def on_created(_s: Any = None, _e: Any = None) -> None:
+                    user32 = ctypes.windll.user32
+                    user32.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+                    user32.GetWindowLongW.restype = ctypes.c_long
+                    user32.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long]
+                    hwnd = ctypes.c_void_p(ctrl.Handle.ToInt64())
+                    style = user32.GetWindowLongW(hwnd, -16)
+                    user32.SetWindowLongW(hwnd, -16, style | 0x02000000)  # WS_CLIPCHILDREN
+
+                ctrl.HandleCreated += on_created
+                if ctrl.IsHandleCreated:
+                    on_created()
+
+            for native_host in (form, splitter, splitter.Panel1, splitter.Panel2):
+                preserve_child_surfaces(native_host)
+            configure_chrome_paint(splitter)
 
             # --- Left pane: themed browser toolbar + Chaoxing WebView2 ---
             nav_panel = Panel()
             nav_panel.Dock = DockStyle.Top
             nav_panel.Height = 40
+            configure_chrome_paint(nav_panel)
             enable_double_buffer(nav_panel)
+
+            def paint_chrome(g: Any) -> None:
+                g.CompositingMode = CompositingMode.SourceCopy
+                g.Clear(Color.Transparent if nav_palette["mica"] else nav_palette["bg_bar"])
+                g.CompositingMode = CompositingMode.SourceOver
 
             btn_font = Font("Microsoft YaHei UI", 9.0)
 
@@ -934,6 +990,7 @@ def launch_desktop_shell(
 
             nav_palette: dict[str, Any] = {
                 "mica": False,
+                "drag": False,
                 "bg_bar": Color.FromArgb(255, 243, 243, 243),
                 "bg_btn": Color.FromArgb(255, 255, 255, 255),
                 "bg_btn_hover": Color.FromArgb(255, 232, 232, 232),
@@ -946,12 +1003,7 @@ def launch_desktop_shell(
 
             def on_nav_panel_paint(_s: Any, pe: Any) -> None:
                 g = pe.Graphics
-                if nav_palette["mica"]:
-                    # SourceCopy + Transparent 写入 ARGB(0,0,0,0)，让 Win11 原生 Mica 与标题栏无缝衔接
-                    g.CompositingMode = CompositingMode.SourceCopy
-                    g.Clear(Color.Transparent)
-                else:
-                    g.Clear(nav_palette["bg_bar"])
+                paint_chrome(g)
 
             nav_panel.Paint += on_nav_panel_paint
 
@@ -964,6 +1016,7 @@ def launch_desktop_shell(
                 b.FlatStyle = FlatStyle.Flat
                 b.FlatAppearance.BorderSize = 0
                 b.TabStop = False
+                configure_chrome_paint(b)
                 enable_double_buffer(b)
                 btn_state = {"hover": False, "down": False}
 
@@ -986,12 +1039,7 @@ def launch_desktop_shell(
 
                 def on_paint(_s: Any, pe: Any) -> None:
                     g = pe.Graphics
-                    if nav_palette["mica"]:
-                        g.CompositingMode = CompositingMode.SourceCopy
-                        g.Clear(Color.Transparent)
-                        g.CompositingMode = CompositingMode.SourceOver
-                    else:
-                        g.Clear(nav_palette["bg_bar"])
+                    paint_chrome(g)
                     g.SmoothingMode = SmoothingMode.AntiAlias
                     g.PixelOffsetMode = PixelOffsetMode.HighQuality
                     g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit
@@ -1038,17 +1086,13 @@ def launch_desktop_shell(
             url_wrap = Panel()
             url_wrap.Location = Point(224, 6)
             url_wrap.Size = Size(480, 28)
+            configure_chrome_paint(url_wrap)
             enable_double_buffer(url_wrap)
             url_focus = {"focused": False}
 
             def on_url_wrap_paint(_s: Any, pe: Any) -> None:
                 g = pe.Graphics
-                if nav_palette["mica"]:
-                    g.CompositingMode = CompositingMode.SourceCopy
-                    g.Clear(Color.Transparent)
-                    g.CompositingMode = CompositingMode.SourceOver
-                else:
-                    g.Clear(nav_palette["bg_bar"])
+                paint_chrome(g)
                 g.SmoothingMode = SmoothingMode.AntiAlias
                 g.PixelOffsetMode = PixelOffsetMode.HighQuality
                 path = build_squircle_path(0.5, 0.5, url_wrap.Width - 1.5, url_wrap.Height - 1.5, 11.5)
@@ -1074,16 +1118,38 @@ def launch_desktop_shell(
             url_box.Size = Size(460, 18)
             url_box.Text = CHAOXING_HOME_URL
 
-            def sync_nav_layout(_s: Any = None, _e: Any = None) -> None:
+            def sync_nav_layout(_s: Any = None, _e: Any = None, force_repaint: bool = False) -> None:
                 try:
+                    # Keep the editor and its rounded surround in the same pane
+                    # layout, with valid pixels before exposing added width.
                     w = max(80, nav_panel.ClientSize.Width - 230)
+                    bw = max(40, w - 20)
+                    resized = url_wrap.Width != w
+                    # Prepare a growing layered editor while its parent still
+                    # clips to the old width. Expose it only after its added
+                    # pixels have been painted; shrink the parent first.
+                    if w > url_wrap.Width and url_box.Width != bw:
+                        url_box.Width = bw
+                        url_box.Refresh()
                     if url_wrap.Width != w:
                         url_wrap.Width = w
-                    bw = max(40, url_wrap.ClientSize.Width - 20)
                     if url_box.Width != bw:
                         url_box.Width = bw
-                    nav_panel.Invalidate()
-                    url_wrap.Invalidate()
+                    if force_repaint or resized:
+                        # Only flush the 40 px toolbar, never either WebView2.
+                        # Include the layered editor so its newly exposed area
+                        # is painted in this update rather than a later WM_PAINT.
+                        nav_panel.Invalidate()
+                        url_wrap.Invalidate(True)
+                        nav_panel.Update()
+                        # UpdateWindow on the parent doesn't flush WM_PAINT for
+                        # child HWNDs. Finish the rounded plate before its native
+                        # layered editor can be presented at the new width.
+                        url_wrap.Update()
+                        # A native EDIT can retain newly sized layered pixels
+                        # even when its parent has no pending paint. Explicitly
+                        # invalidate the editor itself before flushing it.
+                        url_box.Refresh()
                 except Exception:
                     pass
 
@@ -1145,20 +1211,23 @@ def launch_desktop_shell(
                 if splitter.Panel1Collapsed:
                     return
                 g = pe.Graphics
+                rect = splitter.SplitterRectangle
+                brush = SolidBrush(Color.Transparent if nav_palette["mica"] else nav_palette["border"])
                 if nav_palette["mica"]:
                     g.CompositingMode = CompositingMode.SourceCopy
-                    g.Clear(Color.Transparent)
+                try:
+                    g.FillRectangle(brush, rect)
+                finally:
+                    brush.Dispose()
                     g.CompositingMode = CompositingMode.SourceOver
-                else:
-                    g.Clear(nav_palette["border"])
-                if splitter_drag["active"] or splitter_drag["hover"]:
+                if splitter_drag["hover"] and not splitter_drag["active"]:
                     rect = splitter.SplitterRectangle
                     if rect.Width >= 2 and rect.Height > 40:
                         g.SmoothingMode = SmoothingMode.AntiAlias
                         bar_h = min(44.0, rect.Height * 0.22)
                         bar_x = float(rect.X) + (float(rect.Width) - 2.4) * 0.5
                         bar_y = float(rect.Y) + (float(rect.Height) - bar_h) * 0.5
-                        col = nav_palette["accent"] if splitter_drag["active"] else nav_palette["border"]
+                        col = nav_palette["accent"]
                         path = build_squircle_path(bar_x, bar_y, 2.4, bar_h, 1.2, n=2.0)
                         brush = SolidBrush(col)
                         try:
@@ -1167,6 +1236,25 @@ def launch_desktop_shell(
                             brush.Dispose()
                             path.Dispose()
 
+            window_resize = {"active": False}
+
+            def notify_ui_drag() -> None:
+                # Only pause background animation; retain the page's existing
+                # material/compositor layers throughout either resize gesture.
+                active = bool(splitter_drag["active"] or window_resize["active"])
+                try:
+                    if ui_wv is not None and ui_wv.CoreWebView2 is not None:
+                        flag = "true" if active else "false"
+                        ui_wv.CoreWebView2.ExecuteScriptAsync(
+                            f"window.__neoSetDragging && window.__neoSetDragging({flag});"
+                        )
+                except Exception:
+                    pass
+                try:
+                    event_bus.publish("window_drag", {"active": active})
+                except Exception:
+                    pass
+
             def on_splitter_mouse_down(_s: Any, e: Any) -> None:
                 if (
                     e.Button == MouseButtons.Left
@@ -1174,23 +1262,28 @@ def launch_desktop_shell(
                     and splitter.SplitterRectangle.Contains(e.Location)
                 ):
                     splitter_drag["active"] = True
+                    splitter_drag["hover"] = False
                     splitter_drag["offset"] = int(e.X - splitter.SplitterDistance)
+                    nav_palette["drag"] = True
                     splitter.Capture = True
                     splitter.Cursor = Cursors.VSplit
                     splitter.Invalidate()
+                    notify_ui_drag()
 
             def on_splitter_mouse_move(_s: Any, e: Any) -> None:
                 if splitter.Panel1Collapsed:
                     return
                 if splitter_drag["active"]:
+                    cur_x = _coalesce_mousemove_x(
+                        splitter.Handle.ToInt64() if splitter.IsHandleCreated else 0,
+                        int(e.X),
+                    )
                     min_d = max(120, int(splitter.Panel1MinSize))
                     max_d = max(min_d, int(splitter.ClientSize.Width - splitter.Panel2MinSize - splitter.SplitterWidth))
-                    target_d = max(min_d, min(max_d, int(e.X - splitter_drag["offset"])))
+                    target_d = max(min_d, min(max_d, int(cur_x - splitter_drag["offset"])))
                     if target_d != splitter.SplitterDistance:
                         try:
                             splitter.SplitterDistance = target_d
-                            sync_nav_layout()
-                            splitter.Invalidate()
                         except Exception:
                             pass
                     return
@@ -1201,10 +1294,17 @@ def launch_desktop_shell(
                     splitter.Invalidate()
 
             def on_splitter_drag_end(_s: Any, _e: Any) -> None:
-                if splitter_drag["active"]:
-                    splitter_drag["active"] = False
+                if not splitter_drag["active"]:
+                    return
+                splitter_drag["active"] = False
+                try:
                     splitter.Capture = False
-                    splitter.Invalidate()
+                except Exception:
+                    pass
+                nav_palette["drag"] = False
+                notify_ui_drag()
+                sync_nav_layout(force_repaint=True)
+                splitter.Invalidate()
 
             def on_splitter_mouse_leave(_s: Any, _e: Any) -> None:
                 if not splitter_drag["active"]:
@@ -1219,6 +1319,17 @@ def launch_desktop_shell(
             splitter.MouseUp += on_splitter_drag_end
             splitter.MouseCaptureChanged += on_splitter_drag_end
             splitter.MouseLeave += on_splitter_mouse_leave
+
+            def on_window_resize_begin(_s: Any, _e: Any) -> None:
+                window_resize["active"] = True
+                notify_ui_drag()
+
+            def on_window_resize_end(_s: Any, _e: Any) -> None:
+                window_resize["active"] = False
+                notify_ui_drag()
+
+            form.ResizeBegin += on_window_resize_begin
+            form.ResizeEnd += on_window_resize_end
 
             form.Controls.Add(splitter)
 
@@ -1255,7 +1366,9 @@ def launch_desktop_shell(
                 effective_mica = want_mica
 
                 if form.IsHandleCreated:
-                    dwm_ok = apply_dwm_window_backdrop(form.Handle.ToInt64(), is_dark, want_mica)
+                    dwm_ok = apply_dwm_window_backdrop(
+                        form.Handle.ToInt64(), is_dark, want_mica, str(info.get("material") or "mica")
+                    )
                     if want_mica and not dwm_ok:
                         effective_mica = False
                         info["transparent"] = False
@@ -1307,6 +1420,9 @@ def launch_desktop_shell(
                 nav_palette["border"] = border_col
                 nav_palette["accent"] = accent_col
                 nav_palette["fg"] = fg_text
+                # Preserve alpha on native glass; buffered GDI BitBlt loses it.
+                for chrome_control in (splitter, nav_panel, btn_back, btn_reload, btn_home, url_wrap):
+                    enable_double_buffer(chrome_control, not effective_mica)
 
                 nav_panel.Invalidate()
                 for btn in (btn_back, btn_reload, btn_home):
@@ -1342,12 +1458,17 @@ def launch_desktop_shell(
             apply_native_theme(initial_theme, broadcast=False)
 
             def sync_windows_theme_if_changed() -> None:
-                if form.IsDisposed:
+                if form.IsDisposed or splitter_drag["active"] or window_resize["active"]:
                     return
                 new_info = read_windows_theme_info()
                 new_sig = json.dumps(new_info, sort_keys=True)
                 if new_sig != theme_state["sig"]:
                     apply_native_theme(new_info, broadcast=True)
+                # 让 GDI 控件的透明边缘在系统材质上及时重绘。
+                try:
+                    nav_panel.Invalidate()
+                except Exception:
+                    pass
 
             def on_user_pref_changed(_sender: Any, _args: Any) -> None:
                 try:
@@ -1356,6 +1477,7 @@ def launch_desktop_shell(
                 except Exception:
                     pass
 
+            bridge._theme_refresher = sync_windows_theme_if_changed
             SystemEvents.UserPreferenceChanged += on_user_pref_changed
 
             # Windows 修改主题强调色 (AccentPalette) 或“透明效果”开关时，.NET UserPreferenceChanged 不总是触发，

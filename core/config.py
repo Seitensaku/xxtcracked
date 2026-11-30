@@ -309,6 +309,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "last_login_username": "",
     "auto_login": True,
     "sign_locations": [],
+    # Keep the existing Mica appearance until the user chooses Acrylic.
+    "ui_material": "mica",
+    "wallpaper_enabled": False,
+    "wallpaper_source": "we",
+    "wallpaper_custom": "",
+    "wallpaper_id": "",
+    "wallpaper_fit": "cover",
+    "wallpaper_scrim": 22,
+    "wallpaper_blur": 0,
+    "wallpaper_fps": 30,
+    "wallpaper_pos_x": 50,
+    "wallpaper_pos_y": 50,
+    "wallpaper_pause_on_task": True,
     "ai_provider": "DeepSeek API",
     # DeepSeek API
     "deepseek_api_key": "",
@@ -345,7 +358,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "codex_effort": "",
 }
 
-_cfg_lock = threading.Lock()
+_cfg_lock = threading.RLock()
 _cached_agy_models: list[tuple[str, str]] = list(AGY_PRESET_MODELS)
 
 
@@ -561,6 +574,25 @@ def _normalize_ai_defaults(cfg: dict[str, Any]) -> dict[str, Any]:
     return cfg
 
 
+def _normalize_appearance_config(cfg: dict[str, Any]) -> dict[str, Any]:
+    if cfg.get("ui_material") not in ("mica", "acrylic"):
+        cfg["ui_material"] = "mica"
+    if cfg.get("wallpaper_source") not in ("we", "custom"):
+        cfg["wallpaper_source"] = "we"
+    if cfg.get("wallpaper_fit") not in ("cover", "contain", "stretch"):
+        cfg["wallpaper_fit"] = "cover"
+    for key, lo, hi in (
+        ("wallpaper_scrim", 0, 90), ("wallpaper_blur", 0, 30),
+        ("wallpaper_fps", 10, 60), ("wallpaper_pos_x", 0, 100),
+        ("wallpaper_pos_y", 0, 100),
+    ):
+        try:
+            cfg[key] = max(lo, min(hi, int(float(cfg[key]))))
+        except (TypeError, ValueError, OverflowError):
+            cfg[key] = DEFAULT_CONFIG[key]
+    return cfg
+
+
 def load_config() -> dict[str, Any]:
     with _cfg_lock:
         if CONFIG_FILE.exists():
@@ -575,7 +607,7 @@ def load_config() -> dict[str, Any]:
                         migrated_mute = True
                     merged["auto_login"] = True
                     merged["ai_provider"] = _normalize_ai_provider(merged.get("ai_provider"))
-                    normalized = _normalize_ai_defaults(_normalize_accounts_config(merged))
+                    normalized = _normalize_appearance_config(_normalize_ai_defaults(_normalize_accounts_config(merged)))
                     if migrated_mute:
                         try:
                             CONFIG_FILE.write_text(
@@ -591,11 +623,13 @@ def load_config() -> dict[str, Any]:
 
 def save_config(cfg: dict[str, Any]) -> dict[str, Any]:
     filtered = {k: v for k, v in (cfg or {}).items() if k in DEFAULT_CONFIG}
-    merged = {**DEFAULT_CONFIG, **filtered}
-    merged["auto_login"] = True
-    merged["ai_provider"] = _normalize_ai_provider(merged.get("ai_provider"))
-    merged = _normalize_ai_defaults(_normalize_accounts_config(merged))
     with _cfg_lock:
+        # Appearance and AI settings save independently. Merge under one lock so
+        # a partial update cannot reset accounts, API keys or another setting.
+        merged = {**load_config(), **filtered}
+        merged["auto_login"] = True
+        merged["ai_provider"] = _normalize_ai_provider(merged.get("ai_provider"))
+        merged = _normalize_appearance_config(_normalize_ai_defaults(_normalize_accounts_config(merged)))
         CONFIG_FILE.write_text(
             json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8"
         )

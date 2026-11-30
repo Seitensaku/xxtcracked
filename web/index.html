@@ -6,9 +6,18 @@
   <title>超星学习通【破解版】</title>
   <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/appearance.css" />
 </head>
 <body>
   <div class="app-shell">
+    <div id="wallpaperLayer" class="wallpaper-layer hidden" aria-hidden="true">
+      <div id="wallpaperBackdrop" class="wallpaper-backdrop"></div>
+      <div id="wallpaperMedia" class="wallpaper-media"></div>
+      <div id="wallpaperScrim" class="wallpaper-scrim"></div>
+    </div>
+    <div id="wpDropHint" class="wp-drop-hint" aria-hidden="true">
+      <div class="wp-drop-hint-inner">松开鼠标 · 用这张图当背景</div>
+    </div>
     <header class="app-header">
       <div class="brand">
         <img class="brand-logo" src="/logo.png" alt="Logo" />
@@ -258,6 +267,121 @@
                 <input id="cfgAccRemark" class="input flex-1" type="text" autocomplete="off" placeholder="如：本人 / 大号" />
                 <button id="btnAddAccount" class="btn btn-sm btn-primary">保存账号</button>
               </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="section-divider">外观与主题</div>
+
+        <div class="card" id="appearanceCard">
+          <div class="card-title">整体主题</div>
+          <div class="material-switch" role="group" aria-label="整体主题材质">
+            <button type="button" class="material-option" data-material="mica" aria-pressed="true">
+              <strong>Mica 云母</strong><span>柔和底色 · 原有主题</span>
+            </button>
+            <button type="button" class="material-option" data-material="acrylic" aria-pressed="false">
+              <strong>Acrylic 磨砂</strong><span>透明玻璃 · 背景模糊</span>
+            </button>
+          </div>
+          <p class="wp-hint" id="materialHint">跟随系统深浅色，修改后自动保存。</p>
+        </div>
+
+        <div class="card ai-card collapsed" id="wallpaperCard">
+          <button type="button" class="ai-card-header" id="wpCardHeader" aria-expanded="false" aria-controls="wpCardBody">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">wallpaper壁纸背景</span>
+            </div>
+            <div class="ai-card-right">
+              <span id="wallpaperSourceBadge" class="acc-status-pill">检测中</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse" id="wpCardBody"><div class="ai-card-body">
+            <label class="check-row">
+              <input id="chkWpEnabled" type="checkbox" />
+              <span>用壁纸作为控制台背景（仅右侧面板）</span>
+            </label>
+
+            <div class="wp-src-switch" role="tablist" aria-label="背景来源">
+              <button type="button" class="wp-src-btn is-active" data-wp-src="we" role="tab">Wallpaper Engine</button>
+              <button type="button" class="wp-src-btn" data-wp-src="custom" role="tab">我的图片</button>
+            </div>
+
+            <div class="wp-fit-row" role="group" aria-label="适配方式">
+              <span class="wp-fit-label">适配</span>
+              <button type="button" class="wp-fit-btn is-active" data-wp-fit="cover">铺满</button>
+              <button type="button" class="wp-fit-btn" data-wp-fit="contain">完整</button>
+              <button type="button" class="wp-fit-btn" data-wp-fit="stretch">拉伸</button>
+            </div>
+
+            <div id="wpWePane">
+              <div id="wpCurrentRow" class="wp-current hidden">
+                <div id="wpCurrentThumb" class="wp-thumb"></div>
+                <div class="wp-meta">
+                  <div id="wpCurrentTitle" class="wp-title">未选择</div>
+                  <div id="wpCurrentSub" class="wp-sub"></div>
+                </div>
+                <button type="button" id="btnWpOpenPicker" class="btn btn-sm wp-toggle-btn" aria-expanded="false">
+                  <span id="btnWpOpenPickerText">更换</span><span class="wp-toggle-chevron">▾</span>
+                </button>
+              </div>
+
+              <p id="wpSceneStatus" class="wp-hint wp-scene-status" role="status"></p>
+              <div id="wpEmptyHint" class="wp-hint hidden"></div>
+
+              <div id="wpPicker" class="wp-picker wp-collapse">
+                <div class="wp-picker-inner">
+                  <div class="wp-picker-head">
+                    <span id="wpPickerCount" class="wp-picker-count">0 张</span>
+                    <button type="button" id="btnWpRefresh" class="btn btn-xs">刷新</button>
+                  </div>
+                  <div id="wpGrid" class="wp-grid"></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="wpCustomPane" class="hidden">
+              <div class="wp-current">
+                <div id="wpCustomThumb" class="wp-thumb"></div>
+                <div class="wp-meta">
+                  <div id="wpCustomTitle" class="wp-title">还没有上传图片</div>
+                  <div id="wpCustomSub" class="wp-sub">JPG/PNG/WebP · 也可拖进来或 Ctrl+V</div>
+                </div>
+                <button type="button" id="btnWpUpload" class="btn btn-sm">上传图片</button>
+              </div>
+              <input type="file" id="wpFileInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden />
+            </div>
+
+            <div id="wpControls" class="wp-controls hidden">
+              <div class="wp-slider-row">
+                <label for="wpScrimRange">遮罩</label>
+                <input id="wpScrimRange" type="range" min="0" max="90" step="1" value="28" />
+                <span id="wpScrimVal" class="wp-slider-val">28%</span>
+              </div>
+              <div class="wp-slider-row">
+                <label for="wpPosXRange">左右位置</label>
+                <input id="wpPosXRange" type="range" min="0" max="100" step="1" value="50" />
+                <span id="wpPosXVal" class="wp-slider-val">居中</span>
+              </div>
+              <div class="wp-slider-row">
+                <label for="wpPosYRange">上下位置</label>
+                <input id="wpPosYRange" type="range" min="0" max="100" step="1" value="50" />
+                <span id="wpPosYVal" class="wp-slider-val">居中</span>
+              </div>
+              <div class="wp-slider-row">
+                <label for="wpBlurRange">背景模糊</label>
+                <input id="wpBlurRange" type="range" min="0" max="30" step="1" value="0" />
+                <span id="wpBlurVal" class="wp-slider-val">0px</span>
+              </div>
+              <div class="wp-slider-row" id="wpFpsRow">
+                <label for="wpFpsRange">场景帧率</label>
+                <input id="wpFpsRange" type="range" min="10" max="60" step="5" value="30" />
+                <span id="wpFpsVal" class="wp-slider-val">30fps</span>
+              </div>
+              <label class="check-row">
+                <input id="chkWpPause" type="checkbox" />
+                <span>任务运行时暂停壁纸（省电、少抢显卡）</span>
+              </label>
             </div>
           </div></div>
         </div>
@@ -943,6 +1067,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="/vendor/jsQR.js"></script>
+  <script src="/wallpaper.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

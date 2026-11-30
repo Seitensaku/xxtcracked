@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Wallpaper Renderer</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+  #wp { position: fixed; inset: 0; overflow: hidden; }
+  #wp canvas { display: block; }
+</style>
+</head>
+<body>
+<div id="wp"></div>
+<script src="/vendor/webwallgl.global.min.js"></script>
+<script type="module">
+  const host = document.getElementById("wp");
+  const params = new URLSearchParams(location.search);
+  const id = (params.get("id") || "").trim();
+  const fitRaw = (params.get("fit") || "cover").toLowerCase();
+  const fit = ["cover", "contain", "stretch"].includes(fitRaw) ? fitRaw : "cover";
+  const fps = Math.max(10, Math.min(60, Number(params.get("fps")) || 30));
+  const dpr = Math.max(0, Math.min(2, Number(params.get("dpr")) || 0));
+  const music = params.get("audio") === "1";
+
+  let inst = null;
+
+  function notify(type, payload) {
+    try { parent.postMessage({ type, id, ...(payload || {}) }, location.origin); } catch (e) {}
+  }
+
+  function fail(message) {
+    notify("wp-error", { message: String(message || "") });
+  }
+
+  window.addEventListener("error", (ev) => fail(ev.message || "脚本异常"));
+  window.addEventListener("unhandledrejection", (ev) => fail((ev.reason && ev.reason.message) || "异步异常"));
+
+  function bootScene() {
+    if (!id) return fail("缺少壁纸 ID");
+    if (!window.WebWallGL || typeof window.WebWallGL.createScene !== "function") {
+      return fail("渲染引擎未加载");
+    }
+    try {
+      inst = window.WebWallGL.createScene(host, {
+        fit,
+        fps,
+        volume: music ? 1 : 0,
+        ...(dpr > 0 ? { renderDpr: dpr } : {}),
+        autoQuality: true,
+      });
+    } catch (e) {
+      return fail(e && e.message ? e.message : e);
+    }
+    inst.on?.("error", (err) => fail(err && err.message ? err.message : err));
+    const srcFactory = window.WebWallGL.httpSource;
+    const base = `/api/wallpaper/dir/${encodeURIComponent(id)}`;
+    inst.load(srcFactory(base))
+      .then(() => notify("wp-ready"))
+      .catch((err) => fail(err && err.message ? err.message : err));
+  }
+
+  window.__wp = {
+    pause() { try { inst?.pause(); } catch (e) {} },
+    resume() { try { inst?.resume(); } catch (e) {} },
+    setFit(next) {
+      const v = ["cover", "contain", "stretch"].includes(String(next)) ? String(next) : "cover";
+      try { inst?.setFit(v); } catch (e) {}
+    },
+    setFps(v) { try { inst?.setFps(Math.max(10, Math.min(60, Number(v) || 30))); } catch (e) {} },
+    stats() { try { return inst?.stats || null; } catch (e) { return null; } },
+    release() { try { inst?.release(); } catch (e) {} },
+  };
+
+  window.addEventListener("pagehide", () => { try { inst?.destroy?.(); } catch (e) {} });
+
+  bootScene();
+</script>
+</body>
+</html>

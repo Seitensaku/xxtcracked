@@ -7,13 +7,14 @@ import json
 import mimetypes
 import platform
 import queue
+import re
 import sys
 import threading
 import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from .ai_engine import (
     OPENAI_API_SPECS,
@@ -56,6 +57,16 @@ from .sign_engine import (
     locate_current_position,
     parse_lat_lon,
     search_chinese_places,
+)
+
+from .wallpaper import (
+    current_summary as wallpaper_current_summary,
+    custom_file as wallpaper_custom_file,
+    item_file as wallpaper_item_file,
+    preview_file as wallpaper_preview_file,
+    public_summary as wallpaper_summary,
+    save_custom as wallpaper_save_custom,
+    scan as scan_wallpapers,
 )
 
 
@@ -268,6 +279,7 @@ class NeoAppServer:
                             "logs": event_bus.get_recent_logs(),
                             "portable_clis": portable,
                             "sign_history": load_sign_history(),
+                            "wallpaper_current": wallpaper_current_summary(),
                         }
                     )
                     return
@@ -293,6 +305,53 @@ class NeoAppServer:
                     self.wfile.write(raw_bytes)
                     return
 
+                # ==================== 壁纸（Wallpaper Engine 库） ====================
+                if path == "/api/wallpaper/list":
+                    res = scan_wallpapers(force="refresh=1" in (parsed.query or ""))
+                    items = [dict(it) for it in (res.get("items") or [])]
+                    for it in items:
+                        it.pop("dir", None)
+                    cfg = load_config()
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "items": items,
+                            "we": res.get("we") or {},
+                            "current_id": str(cfg.get("wallpaper_id") or ""),
+                            "error": res.get("error") or "",
+                        }
+                    )
+                    return
+
+                if path.startswith("/api/wallpaper/custom/"):
+                    name = unquote(path[len("/api/wallpaper/custom/") :]).strip()
+                    target = wallpaper_custom_file(name)
+                    if target is None:
+                        self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+                        return
+                    self._serve_file(target, cache_control="no-store")
+                    return
+
+                if path.startswith("/api/wallpaper/preview/"):
+                    item_id = unquote(path[len("/api/wallpaper/preview/") :]).strip()
+                    target = wallpaper_preview_file(item_id)
+                    if target is None:
+                        self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+                        return
+                    self._serve_file(target, cache_control="public, max-age=3600")
+                    return
+
+                if path.startswith("/api/wallpaper/dir/"):
+                    rest = unquote(path[len("/api/wallpaper/dir/") :])
+                    item_id, _, rel = rest.partition("/")
+                    target = wallpaper_item_file(item_id.strip(), rel)
+                    if target is None:
+                        self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+                        return
+                    # 媒体走 no-store：不写浏览器磁盘缓存（大包/大视频不进 data 目录）
+                    self._serve_file(target, cache_control="no-store")
+                    return
+
                 self._serve_static(path)
 
             def do_POST(self) -> None:
@@ -305,6 +364,18 @@ class NeoAppServer:
                     return
 
                 try:
+                    if path == "/api/appearance":
+                        material = body.get("material")
+                        if material not in ("mica", "acrylic"):
+                            self._send_json({"ok": False, "error": "请选择 Mica 云母或 Acrylic 磨砂"}, status=400)
+                            return
+                        saved = save_config({"ui_material": material})
+                        refresh = getattr(server_ref.controller.bridge, "refresh_appearance", None)
+                        if refresh:
+                            refresh()
+                        self._send_json({"ok": True, "config": saved})
+                        return
+
                     if path == "/api/config":
                         saved = save_config(body)
                         server_ref.controller.reset_auto_login_flag()
@@ -903,6 +974,94 @@ class NeoAppServer:
                         self._send_json({"ok": False, "error": f"不支持的签到模式: {mode}"}, status=400)
                         return
 
+                    # ==================== 壁纸选择 ====================
+                    if path == "/api/wallpaper/upload":
+                        name = str(body.get("name") or "").strip()
+                        raw = str(body.get("data") or "")
+                        if "," in raw and raw.lower().startswith("data:"):
+                            raw = raw.split(",", 1)[1]
+                        try:
+                            payload = base64.b64decode(raw, validate=False)
+                        except Exception:
+                            payload = b""
+                        if not payload:
+                            self._send_json({"ok": False, "error": "图片内容为空"}, status=400)
+                            return
+                        if len(payload) > 30 * 1024 * 1024:
+                            self._send_json({"ok": False, "error": "图片太大（上限 30MB）"}, status=400)
+                            return
+                        saved_path = wallpaper_save_custom(payload, name or "custom.png")
+                        if saved_path is None:
+                            self._send_json({"ok": False, "error": "不支持的图片格式（JPG/PNG/WebP/GIF/BMP）"}, status=400)
+                            return
+                        saved = save_config({
+                            "wallpaper_source": "custom", "wallpaper_custom": saved_path.name,
+                            "wallpaper_enabled": True, "wallpaper_fit": "contain",
+                        })
+                        event_bus.emit_log("[壁纸] 已换成自定义图片背景")
+                        self._send_json(
+                            {
+                                "ok": True,
+                                "config": saved,
+                                "item": wallpaper_current_summary(),
+                                "file": saved_path.name,
+                            }
+                        )
+                        return
+
+                    if path == "/api/wallpaper/config":
+                        cfg = {}
+                        if "enabled" in body:
+                            cfg["wallpaper_enabled"] = bool(body.get("enabled"))
+                        if "id" in body:
+                            cfg["wallpaper_id"] = str(body.get("id") or "").strip()
+                        if body.get("fit") in ("cover", "contain", "stretch"):
+                            cfg["wallpaper_fit"] = str(body.get("fit"))
+                        for key, dest, lo, hi in (
+                            ("scrim", "wallpaper_scrim", 0, 90),
+                            ("blur", "wallpaper_blur", 0, 30),
+                            ("fps", "wallpaper_fps", 10, 60),
+                            ("pos_x", "wallpaper_pos_x", 0, 100),
+                            ("pos_y", "wallpaper_pos_y", 0, 100),
+                        ):
+                            if key in body:
+                                try:
+                                    cfg[dest] = max(lo, min(hi, int(float(body.get(key)))))
+                                except (TypeError, ValueError, OverflowError):
+                                    pass
+                        if "pause_on_task" in body:
+                            cfg["wallpaper_pause_on_task"] = bool(body.get("pause_on_task"))
+                        if body.get("source") in ("we", "custom"):
+                            cfg["wallpaper_source"] = str(body.get("source"))
+                            cfg["wallpaper_enabled"] = True
+                        if "custom" in body:
+                            cfg["wallpaper_custom"] = str(body.get("custom") or "").strip()
+                        saved = save_config(cfg)
+                        self._send_json({"ok": True, "config": saved})
+                        return
+
+                    if path == "/api/wallpaper/select":
+                        item_id = str(body.get("id") or "").strip()
+                        if not item_id:
+                            self._send_json({"ok": False, "error": "请先选择一张壁纸"}, status=400)
+                            return
+                        summary = wallpaper_summary(item_id)
+                        if not summary:
+                            self._send_json(
+                                {"ok": False, "error": "未找到该壁纸（可能已被删除或重命名），请刷新列表"},
+                                status=404,
+                            )
+                            return
+                        saved = save_config({
+                            "wallpaper_id": item_id, "wallpaper_source": "we",
+                            "wallpaper_enabled": bool(body.get("enabled", True)),
+                        })
+                        event_bus.emit_log(
+                            f"[壁纸] 已切换为「{summary.get('title') or item_id}」（{summary.get('kindLabel') or '壁纸'}）"
+                        )
+                        self._send_json({"ok": True, "config": saved, "item": summary})
+                        return
+
                     self._send_json({"ok": False, "error": f"未知接口: {path}"}, status=404)
                 except Exception as e:
                     self._send_json({"ok": False, "error": str(e)}, status=500)
@@ -932,6 +1091,73 @@ class NeoAppServer:
                     pass
                 finally:
                     event_bus.unsubscribe(sub)
+
+            def _serve_file(self, target: Any, cache_control: str = "no-cache") -> None:
+                """Stream a local file with HTTP Range support (videos / multi-hundred-MB scene.pkg)."""
+                try:
+                    size = int(target.stat().st_size)
+                except OSError:
+                    self.send_error(HTTPStatus.NOT_FOUND, "Not Found")
+                    return
+
+                suffix = target.suffix.lower()
+                ctype, _ = mimetypes.guess_type(str(target))
+                if suffix == ".pkg":
+                    ctype = "application/octet-stream"
+                elif suffix == ".json":
+                    ctype = "application/json; charset=utf-8"
+                elif suffix in (".mp4",):
+                    ctype = "video/mp4"
+                elif suffix in (".webm",):
+                    ctype = "video/webm"
+                ctype = ctype or "application/octet-stream"
+
+                start, end, partial = 0, size - 1, False
+                rng = (self.headers.get("Range") or "").strip()
+                if rng.lower().startswith("bytes=") and size > 0:
+                    spec = rng[6:].split(",")[0].strip()
+                    match = re.fullmatch(r"(\d*)-(\d*)", spec)
+                    if match and any(match.groups()):
+                        head, tail = match.groups()
+                        if head:
+                            start = int(head)
+                            end = int(tail) if tail else size - 1
+                        elif tail:
+                            suffix = int(tail)
+                            start = max(0, size - suffix) if suffix else size
+                            end = size - 1
+                        if start >= size or end < start:
+                            self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                            self.send_header("Content-Range", f"bytes */{size}")
+                            self.send_header("Content-Length", "0")
+                            self.end_headers()
+                            return
+                        end = min(end, size - 1)
+                        partial = True
+
+                length = max(0, end - start + 1) if size > 0 else 0
+                try:
+                    self.send_response(HTTPStatus.PARTIAL_CONTENT if partial else HTTPStatus.OK)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(length))
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Cache-Control", cache_control)
+                    if partial:
+                        self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                    self.end_headers()
+                    if length <= 0:
+                        return
+                    with open(target, "rb") as fh:
+                        fh.seek(start)
+                        remaining = length
+                        while remaining > 0:
+                            chunk = fh.read(min(262144, remaining))
+                            if not chunk:
+                                break
+                            self.wfile.write(chunk)
+                            remaining -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                    return
 
             def _serve_static(self, req_path: str) -> None:
                 rel = req_path.lstrip("/") or "index.html"
