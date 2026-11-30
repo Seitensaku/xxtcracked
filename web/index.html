@@ -273,23 +273,32 @@
 
         <div class="section-divider">外观与主题</div>
 
-        <div class="card" id="appearanceCard">
-          <div class="card-title">整体主题</div>
-          <div class="material-switch" role="group" aria-label="整体主题材质">
-            <button type="button" class="material-option" data-material="mica" aria-pressed="true">
-              <strong>Mica 云母</strong><span>柔和底色 · 原有主题</span>
-            </button>
-            <button type="button" class="material-option" data-material="acrylic" aria-pressed="false">
-              <strong>Acrylic 磨砂</strong><span>透明玻璃 · 背景模糊</span>
-            </button>
-          </div>
-          <p class="wp-hint" id="materialHint">跟随系统深浅色，修改后自动保存。</p>
+        <div class="card ai-card collapsed" id="appearanceCard">
+          <button type="button" class="ai-card-header" data-ai-toggle="appearance" aria-expanded="false" aria-controls="appearanceCardBody">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">整体主题</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-chevron" aria-hidden="true">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse" id="appearanceCardBody" inert><div class="ai-card-body">
+            <div class="material-switch" role="group" aria-label="整体主题材质">
+              <button type="button" class="material-option" data-material="mica" aria-pressed="true">
+                <strong>Mica 云母</strong><span>柔和底色 · 原有主题</span>
+              </button>
+              <button type="button" class="material-option" data-material="acrylic" aria-pressed="false">
+                <strong>Acrylic 磨砂</strong><span>透明玻璃 · 背景模糊</span>
+              </button>
+            </div>
+            <p class="wp-hint" id="materialHint">跟随系统深浅色，修改后自动保存。</p>
+          </div></div>
         </div>
 
         <div class="card ai-card collapsed" id="wallpaperCard">
           <button type="button" class="ai-card-header" id="wpCardHeader" aria-expanded="false" aria-controls="wpCardBody">
             <div class="ai-card-title-wrap">
-              <span class="ai-card-title">wallpaper壁纸背景</span>
+              <span class="ai-card-title">壁纸背景</span>
             </div>
             <div class="ai-card-right">
               <span id="wallpaperSourceBadge" class="acc-status-pill">检测中</span>

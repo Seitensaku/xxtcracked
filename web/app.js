@@ -1409,7 +1409,12 @@ function bindEvents() {
           }
         });
       }
-      card.classList.toggle("collapsed");
+      card.classList.toggle("collapsed", !willOpen);
+      const body = $(btn.getAttribute("aria-controls") || "");
+      if (body) {
+        btn.setAttribute("aria-expanded", String(willOpen));
+        body.inert = !willOpen;
+      }
     });
   });
 

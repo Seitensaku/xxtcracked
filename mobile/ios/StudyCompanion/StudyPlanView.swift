@@ -46,7 +46,7 @@ struct StudyPlanView: View {
                             ForEach(tasks) { task in
                                 HStack {
                                     Button {
-                                        showSaveError = !save { task.isComplete.toggle() }
+                                        save { task.isComplete.toggle() }
                                     } label: {
                                         Image(systemName: task.isComplete ? "checkmark.circle.fill" : "circle")
                                             .font(.title3)
@@ -70,7 +70,7 @@ struct StudyPlanView: View {
                                 }
                                 .swipeActions {
                                     Button(role: .destructive) {
-                                        showSaveError = !save { modelContext.delete(task) }
+                                        save { modelContext.delete(task) }
                                     } label: {
                                         Label("删除", systemImage: "trash")
                                     }
@@ -97,6 +97,7 @@ struct StudyPlanView: View {
                             modelContext.insert(StudyTask(title: title))
                         }
                     }
+                    editor = nil
                 }
             }
             .alert("无法保存学习计划", isPresented: $showSaveError) {
@@ -111,14 +112,13 @@ struct StudyPlanView: View {
         editor = TaskEditor(task: nil)
     }
 
-    private func save(_ change: () -> Void) -> Bool {
+    private func save(_ change: () -> Void) {
         change()
         do {
             try modelContext.save()
-            return true
         } catch {
             modelContext.rollback()
-            return false
+            showSaveError = true
         }
     }
 }
@@ -132,11 +132,10 @@ private struct StudyTaskEditor: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var isTitleFocused: Bool
     @State private var title: String
-    @State private var showSaveError = false
     let task: StudyTask?
-    let onSave: (String) -> Bool
+    let onSave: (String) -> Void
 
-    init(task: StudyTask?, onSave: @escaping (String) -> Bool) {
+    init(task: StudyTask?, onSave: @escaping (String) -> Void) {
         self.task = task
         self.onSave = onSave
         _title = State(initialValue: task?.title ?? "")
@@ -164,20 +163,11 @@ private struct StudyTaskEditor: View {
                 }
             }
             .task { isTitleFocused = true }
-            .alert("无法保存学习计划", isPresented: $showSaveError) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text("任务名称已保留，请重试。")
-            }
         }
     }
 
     private func save() {
         guard !trimmedTitle.isEmpty else { return }
-        if onSave(trimmedTitle) {
-            dismiss()
-        } else {
-            showSaveError = true
-        }
+        onSave(trimmedTitle)
     }
 }
