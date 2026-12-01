@@ -300,8 +300,8 @@ body.acrylic-on .ai-card-header {
 .wp-fit-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin: 2px 0 4px;
+  gap: 6px;
+  margin: 4px 0 4px;
 }
 
 .wp-fit-label {
@@ -314,33 +314,45 @@ body.acrylic-on .ai-card-header {
 .wp-fit-btn {
   flex: 1;
   min-width: 0;
-  padding: 5px 4px;
+  padding: 6px 6px;
   font-size: 12px;
-  border-radius: 8px;
+  font-weight: 600;
+  border-radius: 7px;
   border: 1px solid var(--border);
-  background: transparent;
+  background: var(--btn-bg);
   color: var(--muted);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-point), color var(--dur-fast) var(--ease-point);
+  transition:
+    background var(--dur-fast) var(--ease-point),
+    border-color var(--dur-fast) var(--ease-point),
+    color var(--dur-fast) var(--ease-point),
+    transform var(--dur-fast) var(--ease-decelerate);
 }
 
 .wp-fit-btn:hover {
+  background: var(--btn-hover);
   color: var(--text);
 }
 
+.wp-fit-btn:active {
+  transform: scale(0.982);
+  transition-duration: var(--dur-micro);
+}
+
 .wp-fit-btn.is-active {
-  background: rgba(127, 127, 127, 0.30);
-  color: var(--text);
+  background: rgba(var(--primary-rgb), 0.14);
+  border-color: rgba(var(--primary-rgb), 0.55);
+  color: var(--text-accent);
 }
 
 /* ---- 背景来源切换（Wallpaper Engine / 我的图片）---- */
 .wp-src-switch {
   display: flex;
   gap: 4px;
-  padding: 3px;
-  margin: 10px 0 4px;
-  border-radius: 11px;
-  background: rgba(127, 127, 127, 0.14);
+  padding: 4px;
+  margin: 8px 0 4px;
+  border-radius: 10px;
+  background: var(--input-bg);
   border: 1px solid var(--border);
 }
 
@@ -348,23 +360,34 @@ body.acrylic-on .ai-card-header {
   flex: 1;
   min-width: 0;
   padding: 7px 8px;
-  border: none;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   background: transparent;
   color: var(--muted);
   font-size: 12.5px;
+  font-weight: 600;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-point), color var(--dur-fast) var(--ease-point);
+  transition:
+    background var(--dur-fast) var(--ease-point),
+    border-color var(--dur-fast) var(--ease-point),
+    color var(--dur-fast) var(--ease-point),
+    transform var(--dur-fast) var(--ease-decelerate);
 }
 
 .wp-src-btn:hover {
   color: var(--text);
+  background: var(--btn-hover);
+}
+
+.wp-src-btn:active {
+  transform: scale(0.985);
+  transition-duration: var(--dur-micro);
 }
 
 .wp-src-btn.is-active {
-  background: rgba(127, 127, 127, 0.30);
-  color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  background: rgba(var(--primary-rgb), 0.16);
+  border-color: rgba(var(--primary-rgb), 0.45);
+  color: var(--text-accent);
 }
 /* ---- 壁纸设置卡片 ---- */
 /* Resize keeps the same backdrop/clip layers, colors and corners. Switching
@@ -618,4 +641,34 @@ body.acrylic-on .ai-card-header {
   font-variant-numeric: tabular-nums;
   color: var(--text);
   font-size: 11.5px;
+}
+
+/* 与 styles.css 一致的 Apple G2 连续圆角（同心圆角层级） */
+@supports (corner-shape: squircle) {
+  .wp-src-switch {
+    border-radius: 18px;
+  }
+
+  .wp-src-btn {
+    border-radius: 14px;
+  }
+
+  .wp-fit-btn {
+    border-radius: 13px;
+  }
+
+  .material-option,
+  .wp-current,
+  .wp-tile {
+    border-radius: 16px;
+  }
+
+  .wp-thumb,
+  .wp-tile-shot {
+    border-radius: 11px;
+  }
+
+  .wp-drop-hint-inner {
+    border-radius: 15px;
+  }
 }

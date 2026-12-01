@@ -12,13 +12,16 @@ Supports:
 from __future__ import annotations
 
 import base64
+import hashlib
 import queue
 import random
 import re
 import shutil
+import struct
 import threading
 import time
 import webbrowser
+import zlib
 from dataclasses import dataclass
 from typing import Any
 
@@ -1142,7 +1145,40 @@ class PipelineController:
         max_slices_per_question = 5
         total_img_items = sum(1 for it in items if it.get("hasImg"))
         img_step = 0
+        prev_png_digest = ""
         q_idx = 0
+
+        def _is_blank_or_tiny_png(png_data: bytes) -> bool:
+            if not png_data or len(png_data) < 900:
+                return True
+            if not png_data.startswith(b"\x89PNG\r\n\x1a\n"):
+                return False
+            try:
+                pos = 8
+                idat_parts: list[bytes] = []
+                n_bytes = len(png_data)
+                while pos + 8 <= n_bytes:
+                    chunk_len, chunk_type = struct.unpack(">I4s", png_data[pos : pos + 8])
+                    pos += 8
+                    if pos + chunk_len + 4 > n_bytes:
+                        break
+                    if chunk_type == b"IDAT":
+                        idat_parts.append(png_data[pos : pos + chunk_len])
+                    elif chunk_type == b"IEND":
+                        break
+                    pos += chunk_len + 4
+                if not idat_parts:
+                    return True
+                raw_pixels = zlib.decompress(b"".join(idat_parts))
+                if not raw_pixels:
+                    return True
+                step = max(1, len(raw_pixels) // 480)
+                sample = raw_pixels[::step]
+                # A solid white/gray/black unrendered frame has <= 3 unique byte values
+                return len(set(sample)) <= 3
+            except Exception:
+                return False
+
         while q_idx < len(items):
             if self._stop_requested:
                 return captured_count
@@ -1181,71 +1217,111 @@ class PipelineController:
                 except Exception:
                     pass
 
-                # 2. Multi-segment vertical capture (1 slice for normal questions, 2~5 stitched slices for tall questions)
-                slices: list[bytes] = []
-                slice_offset_y = 0.0
-                for slice_idx in range(max_slices_per_question):
-                    if self._stop_requested:
-                        return captured_count
-                    if self._paused:
-                        paused_here = True
+                # 2. Multi-segment vertical capture with validity self-check & retry on blank/duplicate/clipped frames
+                final_png: bytes | None = None
+                final_slices_count = 0
+                capture_invalid_reason = ""
+                for capture_attempt in range(3):
+                    slices: list[bytes] = []
+                    slice_offset_y = 0.0
+                    first_slice_top_clipped = False
+                    for slice_idx in range(max_slices_per_question):
+                        if self._stop_requested:
+                            return captured_count
+                        if self._paused:
+                            paused_here = True
+                            break
+                        raw_rect = self.bridge.eval_js(
+                            build_scroll_question_js(q_idx, card_index=card_index, slice_offset_y=slice_offset_y),
+                            frame_id=fid,
+                            timeout=6.0,
+                        )
+                        rect = parse_js_json(raw_rect)
+                        if not (isinstance(rect, dict) and all(k in rect for k in ("x", "y", "width", "height"))):
+                            break
+
+                        rw = float(rect["width"])
+                        rh = float(rect["height"])
+                        if rw < 16.0 or rh < 16.0:
+                            break
+
+                        if slice_idx == 0:
+                            cov_start = float(rect.get("coveredStart") or 0.0)
+                            el_h = float(rect.get("elemHeight") or rh)
+                            if cov_start > 18.0 and el_h > 40.0:
+                                first_slice_top_clipped = True
+                            self._wait_for_question_images_ready(q_idx, fid, card_index, max_wait=1.2)
+                            time.sleep(0.32 if capture_attempt == 0 else 0.48)
+                        else:
+                            time.sleep(0.22)
+
+                        if self._paused:
+                            paused_here = True
+                            break
+
+                        png_part = self.bridge.capture_rect_png(
+                            x=max(0.0, float(rect["x"]) + off_x),
+                            y=max(0.0, float(rect["y"]) + off_y),
+                            width=max(1.0, rw),
+                            height=max(1.0, rh),
+                            vw=float(rect.get("vw") or 0.0),
+                            vh=float(rect.get("vh") or 0.0),
+                        )
+                        if png_part:
+                            slices.append(png_part)
+
+                        need_more = bool(rect.get("needMore"))
+                        covered_end = float(rect.get("coveredEnd") or 0.0)
+                        if not need_more or covered_end <= slice_offset_y + 14.0:
+                            break
+                        slice_offset_y = covered_end
+
+                    if paused_here or self._paused:
                         break
-                    raw_rect = self.bridge.eval_js(
-                        build_scroll_question_js(q_idx, card_index=card_index, slice_offset_y=slice_offset_y),
-                        frame_id=fid,
-                        timeout=6.0,
-                    )
-                    rect = parse_js_json(raw_rect)
-                    if not (isinstance(rect, dict) and all(k in rect for k in ("x", "y", "width", "height"))):
-                        break
 
-                    rw = float(rect["width"])
-                    rh = float(rect["height"])
-                    if rw < 16.0 or rh < 16.0:
-                        break
-
-                    # First slice: wait for any images newly scrolled into viewport + layout settle
-                    if slice_idx == 0:
-                        self._wait_for_question_images_ready(q_idx, fid, card_index, max_wait=1.2)
-                        time.sleep(0.30)
-                    else:
-                        time.sleep(0.22)
-
-                    if self._paused:
-                        paused_here = True
-                        break
-
-                    png_part = self.bridge.capture_rect_png(
-                        x=max(0.0, float(rect["x"]) + off_x),
-                        y=max(0.0, float(rect["y"]) + off_y),
-                        width=max(1.0, rw),
-                        height=max(1.0, rh),
-                        vw=float(rect.get("vw") or 0.0),
-                        vh=float(rect.get("vh") or 0.0),
-                    )
-                    if png_part:
-                        slices.append(png_part)
-
-                    need_more = bool(rect.get("needMore"))
-                    covered_end = float(rect.get("coveredEnd") or 0.0)
-                    if not need_more or covered_end <= slice_offset_y + 14.0:
-                        break
-                    slice_offset_y = covered_end
-
-                if not paused_here and not self._paused:
                     png_bytes = (
                         self.bridge.stitch_pngs_vertically(slices)
                         if len(slices) > 1
                         else (slices[0] if slices else None)
                     )
-                    if png_bytes:
-                        img_path = IMG_DIR / f"q_{item['id']}.png"
-                        img_path.write_bytes(png_bytes)
-                        item["image"] = str(img_path)
-                        item["image_b64"] = base64.b64encode(png_bytes).decode("ascii")
-                        captured_this = True
-                        if len(slices) > 1:
-                            event_bus.emit_log(f"  [长图拼接] 第 {item['id']} 题超出一屏，已自动拼接 {len(slices)} 段完整截图")
+                    final_png = png_bytes
+                    final_slices_count = len(slices)
+
+                    bad_reason = ""
+                    if not png_bytes or _is_blank_or_tiny_png(png_bytes):
+                        bad_reason = "空白/未渲染帧"
+                    else:
+                        cur_digest = hashlib.sha256(png_bytes).hexdigest()
+                        if prev_png_digest and cur_digest == prev_png_digest:
+                            bad_reason = "与上一题画面完全重复（疑似未滚到位或后台未重绘）"
+                        elif first_slice_top_clipped:
+                            bad_reason = "题干顶部被裁剪"
+
+                    capture_invalid_reason = bad_reason
+                    if not bad_reason or capture_attempt >= 2:
+                        break
+                    event_bus.emit_log(
+                        f"  [截图校验] 第 {item['id']} 题截图疑似{bad_reason}，重新滚动重截 ({capture_attempt + 1}/2)...",
+                        level="warning",
+                    )
+                    if not self._sleep_cancelable(0.45):
+                        return captured_count
+
+                if not paused_here and not self._paused and final_png:
+                    img_path = IMG_DIR / f"q_{item['id']}.png"
+                    img_path.write_bytes(final_png)
+                    item["image"] = str(img_path)
+                    item["image_b64"] = base64.b64encode(final_png).decode("ascii")
+                    if capture_invalid_reason:
+                        item["capture_invalid"] = True
+                        item["capture_invalid_reason"] = capture_invalid_reason
+                    else:
+                        item.pop("capture_invalid", None)
+                        item.pop("capture_invalid_reason", None)
+                        prev_png_digest = hashlib.sha256(final_png).hexdigest()
+                    captured_this = True
+                    if final_slices_count > 1:
+                        event_bus.emit_log(f"  [长图拼接] 第 {item['id']} 题超出一屏，已自动拼接 {final_slices_count} 段完整截图")
             except Exception as e:
                 event_bus.emit_log(f"  [提示] 第 {item['id']} 题截图跳过: {e}", level="warning")
             finally:
@@ -1745,7 +1821,7 @@ class PipelineController:
             f"[{mode_label}] 全卷浏览完成：共采集 {len(all_items)} 道题（截图 {total_captured}/{len(all_items)} 张，耗时 {_fmt_sec(scan_sec)}），已准备写入本地缓存并按顺序逐批推理..."
         )
 
-        # 3. 全题写入本地缓存 + 严格逐批串行调用 AI（第 1 批返回答案并缓存后再发第 2 批，彻底避免并发卡死）
+        # 3. 全题写入本地缓存 + 后台逐批串行调用 AI，主线程边推边填（第 1 批返回即开始回填，后台同时推理下一批）
         provider = cfg.get("ai_provider", "DeepSeek API")
         self._emit_task_state(
             True,
@@ -1755,40 +1831,168 @@ class PipelineController:
             started_at=start_wall,
         )
 
+        batch_queue: queue.Queue[Any] = queue.Queue()
+        pipe_state: dict[str, Any] = {
+            "answers": {},
+            "err": None,
+            "think_sec": 0.0,
+            "done_batches": 0,
+            "total_batches": 1,
+            "filling_started": False,
+        }
+        pipe_lock = threading.Lock()
+
         def _on_batch_progress(done_b: int, total_b: int, done_q: int, total_q: int) -> None:
+            with pipe_lock:
+                pipe_state["done_batches"] = done_b
+                pipe_state["total_batches"] = total_b
+                already_filling = pipe_state["filling_started"]
             if self._stop_requested or self._paused:
                 return
-            lbl = (
-                f"[{mode_label}] AI ({provider}) 逐批推理：已完成 {done_b}/{total_b} 批（{done_q}/{total_q} 题），正在计算下一批..."
-                if total_b > 1 and done_b < total_b
-                else f"[{mode_label}] AI ({provider}) 逐批推理完成（{done_q}/{total_q} 题）"
-            )
-            self._emit_task_state(True, stage="thinking", stage_label=lbl, mode=mode, started_at=start_wall)
+            if not already_filling:
+                lbl = (
+                    f"[{mode_label}] AI ({provider}) 逐批推理：已完成 {done_b}/{total_b} 批（{done_q}/{total_q} 题），正在计算下一批..."
+                    if total_b > 1 and done_b < total_b
+                    else f"[{mode_label}] AI ({provider}) 逐批推理完成（{done_q}/{total_q} 题）"
+                )
+                self._emit_task_state(True, stage="thinking", stage_label=lbl, mode=mode, started_at=start_wall)
 
-        think_t0 = time.time()
-        answers = run_ai_inference(
-            all_items,
-            cfg,
-            on_log=lambda msg, level="info": None if self._paused else event_bus.emit_log(msg, level=level),
-            on_progress=_on_batch_progress,
-            should_stop=lambda: self._stop_requested,
-            cache_meta={"mode": mode, "url": self.bridge.get_url()},
-        )
-        think_sec = time.time() - think_t0
+        def _on_batch_ready(b_idx: int, total_b: int, _b_items: list[dict[str, Any]], b_answers: dict[str, Any]) -> None:
+            with pipe_lock:
+                pipe_state["total_batches"] = total_b
+            batch_queue.put((b_idx, total_b, b_answers))
 
-        if not isinstance(answers, dict) or not answers:
+        def _ai_worker() -> None:
+            t0 = time.time()
+            try:
+                res = run_ai_inference(
+                    all_items,
+                    cfg,
+                    on_log=lambda msg, level="info": None if self._paused else event_bus.emit_log(msg, level=level),
+                    on_progress=_on_batch_progress,
+                    should_stop=lambda: self._stop_requested,
+                    on_batch_ready=_on_batch_ready,
+                    cache_meta={"mode": mode, "url": self.bridge.get_url()},
+                )
+                pipe_state["answers"] = res if isinstance(res, dict) else {}
+            except BaseException as exc:
+                pipe_state["err"] = exc
+            finally:
+                pipe_state["think_sec"] = time.time() - t0
+                batch_queue.put(None)
+
+        ai_thread = threading.Thread(target=_ai_worker, daemon=True)
+        ai_thread.start()
+
+        answers: dict[str, Any] = {}
+        ai_done = False
+
+        def _drain_batch_queue() -> None:
+            nonlocal ai_done
+            while not ai_done:
+                try:
+                    pkt = batch_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if pkt is None:
+                    ai_done = True
+                    break
+                _bi, _tb, b_ans = pkt
+                if isinstance(b_ans, dict):
+                    for k, v in b_ans.items():
+                        answers[str(k)] = v
+
+        def _wait_for_first_batch_or_done() -> bool:
+            nonlocal ai_done
+            while True:
+                if self._stop_requested:
+                    return False
+                _drain_batch_queue()
+                if answers or ai_done or not ai_thread.is_alive():
+                    return True
+                try:
+                    pkt = batch_queue.get(timeout=0.2)
+                    if pkt is None:
+                        ai_done = True
+                    else:
+                        _bi, _tb, b_ans = pkt
+                        if isinstance(b_ans, dict):
+                            for k, v in b_ans.items():
+                                answers[str(k)] = v
+                except queue.Empty:
+                    pass
+
+        def _wait_for_gid_answer(gid_key: str, filled_so_far: int) -> bool:
+            """Wait until `gid_key` arrives in `answers` (or AI finishes). Returns False if stopped."""
+            nonlocal ai_done
+            waiting_shown = False
+            while True:
+                if self._stop_requested:
+                    return False
+                _drain_batch_queue()
+                if gid_key in answers or ai_done or not ai_thread.is_alive():
+                    return True
+                if not waiting_shown and not self._paused:
+                    waiting_shown = True
+                    with pipe_lock:
+                        cur_db = pipe_state["done_batches"]
+                        cur_tb = pipe_state["total_batches"]
+                    self._emit_task_state(
+                        True,
+                        stage="thinking",
+                        stage_label=(
+                            f"[{mode_label}] 已填 {filled_so_far}/{len(all_items)} 题，"
+                            f"正在等待第 {gid_key} 题 AI 推理（已完成 {cur_db}/{cur_tb} 批）..."
+                        ),
+                        mode=mode,
+                        started_at=start_wall,
+                    )
+                try:
+                    pkt = batch_queue.get(timeout=0.2)
+                    if pkt is None:
+                        ai_done = True
+                    else:
+                        _bi, _tb, b_ans = pkt
+                        if isinstance(b_ans, dict):
+                            for k, v in b_ans.items():
+                                answers[str(k)] = v
+                except queue.Empty:
+                    pass
+
+        if not _wait_for_first_batch_or_done():
+            event_bus.emit_log("已停止剩余题目推理与回填。", level="warning")
+            ai_thread.join(timeout=2.0)
+            return
+
+        if not answers and ai_done:
+            ai_thread.join(timeout=2.0)
+            if pipe_state["err"] is not None:
+                raise pipe_state["err"]
+            if isinstance(pipe_state["answers"], dict) and pipe_state["answers"]:
+                for k, v in pipe_state["answers"].items():
+                    answers[str(k)] = v
+        if not answers:
             event_bus.emit_log("[警告] 未收到可回填的答案数据。", level="warning")
             return
         if self._stop_requested:
             event_bus.emit_log("已停止回填。")
+            ai_thread.join(timeout=2.0)
             return
-        # 思考阶段若被暂停：后台已静默收完并缓存全部答案，此时停住等待用户点击「继续」再开始回填
+        # 思考阶段若被暂停：后台继续静默收答案并缓存，此时停住等待用户点击「继续」再开始回填
         ok_p, _ = self._wait_if_paused()
         if not ok_p:
             event_bus.emit_log("已停止回填。")
+            ai_thread.join(timeout=2.0)
             return
 
-        # 4. 统一回填阶段：优先打开「整卷预览」在整卷中一次性填写（且不关闭答题卡）；无整卷预览时兜底逐页统一回填
+        # 4. 边推边填阶段：第 1 批到达即开始回填（优先「整卷预览」，无整卷预览时自动从第 1 题顺序边推边填）
+        with pipe_lock:
+            pipe_state["filling_started"] = True
+            cur_total_b = pipe_state["total_batches"]
+        if cur_total_b > 1:
+            event_bus.emit_log(
+                f"[{mode_label}] 第 1/{cur_total_b} 批答案已到达，开始按顺序边思考边填入（后台同步继续推理后续批次）..."
+            )
         fill_t0 = time.time()
         fill_sync_failed: list[str] = []
         filled_in_full_preview = False
@@ -1805,11 +2009,12 @@ class PipelineController:
             pre = parse_js_json(raw_pre)
             if isinstance(pre, dict) and pre.get("clicked"):
                 pre_lbl = pre.get("label") or "整卷预览"
-                event_bus.emit_log(f"[{mode_label}] 已打开「{pre_lbl}」，正在等待整卷加载以统一填入（保持答题卡展开）...")
+                event_bus.emit_log(f"[{mode_label}] 已打开「{pre_lbl}」，正在等待整卷加载以边推边填（保持答题卡展开）...")
                 full_frame: FrameInfo | None = None
                 full_items: list[dict[str, Any]] = []
                 for _ in range(10):
                     if not self._sleep_cancelable(0.6):
+                        ai_thread.join(timeout=2.0)
                         return
                     fr_cand, it_cand, _d, _s = self._extract_current_page_questions(card_index=None)
                     if fr_cand and len(it_cand) >= max(2, len(all_items)):
@@ -1820,15 +2025,17 @@ class PipelineController:
 
                 if full_frame and len(full_items) > 1:
                     fid_full = None if full_frame.is_main else full_frame.frame_id
-                    event_bus.emit_log(f"已在「{pre_lbl}」中定位 {len(full_items)} 道题，开始统一回填...")
+                    event_bus.emit_log(f"已在「{pre_lbl}」中定位 {len(full_items)} 道题，开始顺序回填...")
                     idx_full = 0
                     while idx_full < len(all_items):
                         if self._stop_requested:
                             event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                            ai_thread.join(timeout=2.0)
                             return
                         ok_p, was_paused = self._wait_if_paused()
                         if not ok_p:
                             event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                            ai_thread.join(timeout=2.0)
                             return
                         if was_paused:
                             fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=None)
@@ -1836,10 +2043,14 @@ class PipelineController:
                                 fid_full = None if fr_chk.is_main else fr_chk.frame_id
                         it = all_items[idx_full]
                         gid = str(it["id"])
+                        if not _wait_for_gid_answer(gid, idx_full):
+                            event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                            ai_thread.join(timeout=2.0)
+                            return
                         self._emit_task_state(
                             True,
                             stage="filling",
-                            stage_label=f"[{mode_label}] 整卷统一回填第 {gid}/{len(all_items)} 题...",
+                            stage_label=f"[{mode_label}] 边推边填：正在填第 {gid}/{len(all_items)} 题...",
                             mode=mode,
                             started_at=start_wall,
                         )
@@ -1855,7 +2066,7 @@ class PipelineController:
                             msg = parse_js_json(raw_msg)
                             msg_str = msg if isinstance(msg, str) else str(raw_msg or "")
                             if msg_str:
-                                if "[同步失败]" in msg_str or "未找到题目" in msg_str:
+                                if "[同步失败]" in msg_str or "未找到题目" in msg_str or "未匹配到选项" in msg_str:
                                     if gid not in fill_sync_failed:
                                         fill_sync_failed.append(gid)
                                     event_bus.emit_log(f"  [警告] {msg_str}", level="warning")
@@ -1871,17 +2082,19 @@ class PipelineController:
                             ok_p, _ = self._wait_if_paused()
                             if not ok_p:
                                 event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                                ai_thread.join(timeout=2.0)
                                 return
                             # 恢复后重新作答暂停时的当前题，防止中途被打断或页面变动
                             continue
                         if not self._sleep_cancelable(random.uniform(0.25, 0.55)):
+                            ai_thread.join(timeout=2.0)
                             return
                         if self._paused:
                             continue
                         idx_full += 1
                     filled_in_full_preview = True
         except Exception as e:
-            event_bus.emit_log(f"[{mode_label}] 切换整卷预览跳过，将改为单题统一回填: {e}", level="warning")
+            event_bus.emit_log(f"[{mode_label}] 切换整卷预览跳过，将改为单题边推边填: {e}", level="warning")
 
         if not filled_in_full_preview:
             total_pages = len(page_records)
@@ -1906,17 +2119,19 @@ class PipelineController:
 
             order_indices = list(range(total_pages)) if forward_mode else list(range(total_pages - 1, -1, -1))
             dir_text = "顺序 1→" + str(total_pages) if forward_mode else f"倒序 {total_pages}→1"
-            event_bus.emit_log(f"未检测到整卷预览，开始逐页统一回填全部 {len(all_items)} 道题（{dir_text}，不关闭答题卡）...")
+            event_bus.emit_log(f"未检测到整卷预览，开始逐页边推边填全部 {len(all_items)} 道题（{dir_text}，不关闭答题卡）...")
 
             fill_step = 0
             pos = 0
             while pos < len(order_indices):
                 if self._stop_requested:
                     event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                    ai_thread.join(timeout=2.0)
                     return
                 ok_p, was_paused = self._wait_if_paused()
                 if not ok_p:
                     event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                    ai_thread.join(timeout=2.0)
                     return
 
                 page_idx = order_indices[pos]
@@ -1933,17 +2148,22 @@ class PipelineController:
                 for it in rec["items"]:
                     if self._stop_requested:
                         event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                        ai_thread.join(timeout=2.0)
                         return
                     if self._paused:
                         paused_during_page = True
                         break
                     gid = str(it["id"])
                     local_q_id = str(int(it.get("_local_idx", 0)) + 1)
+                    if not _wait_for_gid_answer(gid, fill_step):
+                        event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                        ai_thread.join(timeout=2.0)
+                        return
                     cur_display_step = min(len(all_items), fill_step + 1)
                     self._emit_task_state(
                         True,
                         stage="filling",
-                        stage_label=f"[{mode_label}] 正在统一回填 {cur_display_step}/{len(all_items)} 题（第 {gid} 题）...",
+                        stage_label=f"[{mode_label}] 边推边填 {cur_display_step}/{len(all_items)} 题（第 {gid} 题）...",
                         mode=mode,
                         started_at=start_wall,
                     )
@@ -2033,6 +2253,16 @@ class PipelineController:
                         event_bus.emit_log(f"[{mode_label}] 回填翻页异常: {e}", level="warning")
                         break
                 pos += 1
+
+        ai_thread.join(timeout=3.0)
+        _drain_batch_queue()
+        think_sec = float(pipe_state["think_sec"] or 0.0)
+        if isinstance(pipe_state["answers"], dict) and pipe_state["answers"]:
+            for k, v in pipe_state["answers"].items():
+                if str(k) not in answers:
+                    answers[str(k)] = v
+        if pipe_state["err"] is not None and not answers:
+            raise pipe_state["err"]
 
         fill_sec = time.time() - fill_t0
         total_elapsed = time.time() - start_wall
@@ -2392,6 +2622,22 @@ class PipelineController:
                 event_bus.emit_log(f"局部截图完成，共保存 {captured_count}/{len(items)} 张。")
             finally:
                 self._restore_answer_sheet()
+
+            # 若字体混淆题大面积截图仍异常（如后台/息屏导致 WebView 未渲染新帧），立即中止防误答/浪费额度
+            font_secret_items = [it for it in items if it.get("hasFontSecret")]
+            invalid_fs = [it for it in font_secret_items if it.get("capture_invalid") or not it.get("image_b64")]
+            if font_secret_items and len(invalid_fs) >= max(2, (len(font_secret_items) + 2) // 3):
+                bad_ids = ", ".join(str(it.get("id")) for it in invalid_fs[:8])
+                event_bus.emit_log(
+                    f"[需要人工] 检测到 {len(invalid_fs)}/{len(font_secret_items)} 道字体混淆题截图异常（第 {bad_ids} 题，疑似后台/息屏导致页面未刷新渲染），"
+                    "已中止本次自动作答，请回到前台页面后重试！",
+                    level="warning",
+                )
+                event_bus.publish(
+                    "solve_outcome",
+                    {"status": "pending_submit", "mode": mode_code, "mode_label": mode_label, "message": "截图异常，请切回前台重试"},
+                )
+                return False
 
         if self._stop_requested:
             event_bus.emit_log("已取消推理。")

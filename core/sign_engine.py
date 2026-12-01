@@ -30,6 +30,8 @@ import uuid
 import zlib
 from typing import Any
 
+from .paths import event_bus, log as _core_log
+
 # 全局复用 SSLContext 与 HTTPS/HTTP Keep-Alive 连接池，避免 Android(Chaquopy) 每门课重复解析 CA 证书包与重复 TLS 握手
 _SSL_CONTEXT = ssl.create_default_context()
 _CONN_POOL_LOCK = threading.Lock()
@@ -501,6 +503,7 @@ class ChaoxingSignClient:
         )
         self.fid = self.cookies.get("fid") or "-1"
         self.name = ""
+        self._last_sign_trace: dict[str, Any] = {}
 
     def is_logged_in(self) -> bool:
         return bool(self._uid and (self.cookies.get("vc3") or self.cookies.get("_d")))
@@ -839,32 +842,121 @@ class ChaoxingSignClient:
         activities.sort(key=lambda x: x.get("startTime") or 0, reverse=True)
         return {"courses_count": len(courses), "activities": activities}
 
+    @staticmethod
+    def _compact_snippet(raw: str, limit: int = 160) -> str:
+        s = re.sub(r"\s+", " ", (raw or "").strip())
+        if len(s) > limit:
+            return s[:limit] + "..."
+        return s
+
+    @staticmethod
+    def _extract_html_title_and_flags(body: str) -> tuple[str, list[str]]:
+        if not body:
+            return "", []
+        m_title = re.search(r"<title[^>]*>(.*?)</title>", body, re.I | re.S)
+        title = re.sub(r"\s+", " ", m_title.group(1)).strip()[:60] if m_title else ""
+        low = body.lower()
+        flags: list[str] = []
+        for marker, tag in (
+            ("签到环境异常", "env_err"),
+            ("验证码", "captcha"),
+            ("captcha", "captcha_en"),
+            ("validate", "has_validate"),
+            ("antispider", "antispider"),
+            ("9010", "code_9010"),
+            ("passport2.chaoxing.com", "login_redir"),
+            ("请在学习通", "app_only_hint"),
+            ("chaoxingstudy", "cx_app_hint"),
+            ("devicecode", "device_code"),
+        ):
+            if marker in low and tag not in flags:
+                flags.append(tag)
+        return title, flags
+
+    def _emit_sign_failure_diag(self, raw_msg: str) -> None:
+        """Emit concise diagnostic trace when sign-in fails so root cause can be pinpointed immediately."""
+        tr = self._last_sign_trace or {}
+        auth_keys = [k for k in ("UID", "_uid", "vc3", "uf", "_d", "fid", "DSSTASH_LOG") if self.cookies.get(k)]
+        ua_short = _get_mobile_ua()[:72]
+        parts = [
+            f"mode={tr.get('mode', '?')}",
+            f"aid={tr.get('active_id', '')}",
+            f"cid={tr.get('course_id', '')}",
+            f"clid={tr.get('class_id', '')}",
+            f"fid={self.fid}",
+            f"cookies={','.join(auth_keys) or 'none'}",
+            f"preSign(len={tr.get('pre_len', -1)},title={tr.get('pre_title', '')!r},flags={tr.get('pre_flags', [])})",
+            f"analysis(len={tr.get('ana_len', -1)},code_hit={tr.get('ana_code_hit', False)},code_len={tr.get('ana_code_len', 0)},snip={tr.get('ana_snip', '')!r})",
+            f"analysis2(called={tr.get('ana2_called', False)},resp={tr.get('ana2_resp', '')!r})",
+            f"stuSign_raw={self._compact_snippet(raw_msg, 120)!r}",
+            f"ua={ua_short!r}",
+        ]
+        line = "[签到诊断] " + " | ".join(parts)
+        try:
+            _core_log.warning(line)
+        except Exception:
+            pass
+        try:
+            event_bus.emit_log(line, level="warning")
+        except Exception:
+            pass
+
     def pre_sign(self, active_id: str, course_id: str, class_id: str) -> None:
         """Simulate Chaoxing mobile app opening the sign-in page (preSign + analysis + analysis2)."""
         self.ensure_name()
-        self._request(
+        tr: dict[str, Any] = {
+            "active_id": active_id,
+            "course_id": course_id,
+            "class_id": class_id,
+            "pre_len": -1,
+            "pre_title": "",
+            "pre_flags": [],
+            "ana_len": -1,
+            "ana_code_hit": False,
+            "ana_code_len": 0,
+            "ana_snip": "",
+            "ana2_called": False,
+            "ana2_resp": "",
+        }
+        self._last_sign_trace = tr
+
+        pre_body = self._request(
             f"{BASE}/newsign/preSign?courseId={course_id}&classId={class_id}"
             f"&activePrimaryId={active_id}&general=1&sys=1&ls=1&appType=15&&tid=&uid={self._uid}&ut=s",
             timeout=10.0,
         )
+        pre_title, pre_flags = self._extract_html_title_and_flags(pre_body)
+        tr["pre_len"] = len(pre_body or "")
+        tr["pre_title"] = pre_title
+        tr["pre_flags"] = pre_flags
+
         r = self._request(
             f"{BASE}/pptSign/analysis?vs=1&DB_STRATEGY=RANDOM&aid={active_id}",
             timeout=10.0,
         )
+        tr["ana_len"] = len(r or "")
+        tr["ana_snip"] = self._compact_snippet(r, 140)
         m = re.search(r"code='\+'([^']*)", r)
         if m:
-            self._request(
+            tr["ana_code_hit"] = True
+            tr["ana_code_len"] = len(m.group(1) or "")
+            tr["ana2_called"] = True
+            ana2_body = self._request(
                 f"{BASE}/pptSign/analysis2?DB_STRATEGY=RANDOM&code={m.group(1)}",
                 timeout=10.0,
             )
+            tr["ana2_resp"] = self._compact_snippet(ana2_body, 100)
         time.sleep(0.4)
 
-    def _interpret_sign_resp(self, raw_msg: str) -> tuple[bool, str]:
+    def _interpret_sign_resp(self, raw_msg: str, mode: str = "") -> tuple[bool, str]:
+        if mode:
+            self._last_sign_trace["mode"] = mode
         msg = (raw_msg or "").strip()
         if msg in ("success", "success2"):
             return True, "签到成功！"
         if "已签到" in msg or "您已签到过了" in msg:
             return True, msg
+        self._emit_sign_failure_diag(msg)
         if "errorLocation" in msg:
             return False, f"位置校验未通过（{msg}）：当前所选坐标可能超出老师设置的签到范围，请在地图选点中微调坐标后重试。"
         if "photoAuthError" in msg:
@@ -881,7 +973,7 @@ class ChaoxingSignClient:
             f"{BASE}/pptSign/stuSignajax?activeId={active_id}&uid={self._uid}&clientip="
             f"&latitude=-1&longitude=-1&appType=15&fid={self.fid}&name={name_q}"
         )
-        return self._interpret_sign_resp(self._request(url))
+        return self._interpret_sign_resp(self._request(url), mode="general")
 
     def sign_with_code(
         self,
@@ -934,7 +1026,7 @@ class ChaoxingSignClient:
                 f"{BASE}/pptSign/stuSignajax?activeId={active_id}&courseId={course_id}&uid={self._uid}&clientip="
                 f"&latitude=&longitude=&appType=15&fid={self.fid}&name={name_q}&signCode={code_q}&deviceCode=&location="
             )
-        ok, msg = self._interpret_sign_resp(self._request(url))
+        ok, msg = self._interpret_sign_resp(self._request(url), mode="code_or_gesture")
         return {"ok": ok, "code_invalid": False, "message": msg}
 
     def sign_location(
@@ -948,7 +1040,7 @@ class ChaoxingSignClient:
             f"&activeId={active_id}&uid={self._uid}&clientip=&latitude={lat}&longitude={lon}"
             f"&fid={self.fid}&appType=15&ifTiJiao=1"
         )
-        return self._interpret_sign_resp(self._request(url))
+        return self._interpret_sign_resp(self._request(url), mode="location")
 
     @staticmethod
     def _find_target_photo_in_payload(payload: Any) -> tuple[str | None, str]:
@@ -1195,7 +1287,7 @@ class ChaoxingSignClient:
             f"&useragent=&latitude=-1&longitude=-1&appType=15&fid={self.fid}"
             f"&objectId={urllib.parse.quote(object_id)}&name={name_q}"
         )
-        return self._interpret_sign_resp(self._request(url))
+        return self._interpret_sign_resp(self._request(url), mode="photo")
 
     def sign_photo_from_pan(
         self, active_id: str, course_id: str, class_id: str, bridge: Any = None
@@ -1248,4 +1340,4 @@ class ChaoxingSignClient:
                 f"&activeId={active_id}&courseId={course_id}&uid={self._uid}&clientip="
                 f"&latitude=-1&longitude=-1&fid={self.fid}&appType=15&deviceCode="
             )
-        return self._interpret_sign_resp(self._request(url))
+        return self._interpret_sign_resp(self._request(url), mode="qrcode")

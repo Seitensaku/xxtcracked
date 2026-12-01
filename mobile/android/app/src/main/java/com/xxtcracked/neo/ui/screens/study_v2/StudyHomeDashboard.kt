@@ -1139,7 +1139,7 @@ private fun LoginRequiredCard(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "在「账号与 AI 设置」中添加并登录学习通账号后，将自动加载课程进度、作业与收件箱。",
+                text = "在「设置」中添加并登录学习通账号后，将自动加载课程进度、作业与收件箱。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

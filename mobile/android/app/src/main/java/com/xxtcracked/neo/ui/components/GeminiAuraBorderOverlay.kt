@@ -40,7 +40,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -53,6 +55,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,7 +69,6 @@ private val GeminiLiquidColors = intArrayOf(
     Color(0xFFD97EC2).toArgb(), // Soft Orchid Rose
     Color(0xFF8E9BFF).toArgb(), // Cool Iris Bridge
     Color(0xFF56CCF2).toArgb(), // Ethereal Sky Cyan
-    Color(0xFFDCEBFF).toArgb(), // Specular Glass Highlight Crest
     Color(0xFF4C8DF6).toArgb(), // Seamless Loop
 )
 
@@ -76,7 +79,6 @@ private val GeminiLiquidStops = floatArrayOf(
     0.50f,
     0.66f,
     0.82f,
-    0.92f,
     1.00f,
 )
 
@@ -86,9 +88,8 @@ private val GeminiLiquidStops = floatArrayOf(
  *   Gaussian-blurred liquid Gemini aura glow.
  * - ``showGlow = false`` (video playback / document reading / navigating): clean Material 3 pill
  *   with NO rainbow glow.
- * - ``ghosted = true``   (when user is on Sign or Settings tab): stays visible at 50% alpha,
- *   remains 100% touch-transparent so underlying buttons stay clickable, and reports its window
- *   bounds to ``MainActivity`` so a quick double-tap jumps straight back to "学习与作答".
+ * - ``ghosted = true`` (away from the task page): stays visible at 50% alpha and lets single taps
+ *   pass through. When the task can be reopened, reports its bounds for double-tap to return.
  */
 @Composable
 fun GeminiAuraBorderOverlay(
@@ -96,15 +97,17 @@ fun GeminiAuraBorderOverlay(
     showGlow: Boolean,
     ghosted: Boolean,
     statusLabel: String,
+    onReturnToTask: (() -> Unit)? = null,
     onGhostPillBoundsChanged: (Rect?) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val visible = active && statusLabel.isNotBlank()
+    val returnToTask = onReturnToTask?.takeIf { visible && ghosted }
+    var pillBounds by remember { mutableStateOf<Rect?>(null) }
+    val touchBounds = pillBounds.takeIf { returnToTask != null }
 
-    DisposableEffect(visible, ghosted) {
-        if (!visible || !ghosted) {
-            onGhostPillBoundsChanged(null)
-        }
+    DisposableEffect(touchBounds) {
+        onGhostPillBoundsChanged(touchBounds)
         onDispose {
             onGhostPillBoundsChanged(null)
         }
@@ -138,17 +141,23 @@ fun GeminiAuraBorderOverlay(
                 .align(Alignment.TopCenter)
                 .padding(top = 12.dp, start = 20.dp, end = 20.dp)
                 .graphicsLayer { alpha = containerAlpha }
-                .onGloballyPositioned { coords ->
-                    if (visible && ghosted) {
-                        onGhostPillBoundsChanged(coords.boundsInWindow())
-                    } else {
-                        onGhostPillBoundsChanged(null)
-                    }
-                },
+                .onGloballyPositioned { pillBounds = it.boundsInWindow() },
         ) {
+            val actionModifier = if (returnToTask != null) {
+                Modifier.semantics(mergeDescendants = true) {
+                    onClick(label = "返回任务") {
+                        returnToTask()
+                        true
+                    }
+                }
+            } else {
+                Modifier
+            }
             GeminiStatusPill(
                 statusLabel = statusLabel,
                 showGlow = showGlow,
+                showReturnHint = returnToTask != null,
+                modifier = actionModifier,
             )
         }
     }
@@ -158,6 +167,7 @@ fun GeminiAuraBorderOverlay(
 private fun GeminiStatusPill(
     statusLabel: String,
     showGlow: Boolean,
+    showReturnHint: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val glowAlpha by animateFloatAsState(
@@ -300,7 +310,17 @@ private fun GeminiStatusPill(
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (showReturnHint) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "双击返回",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

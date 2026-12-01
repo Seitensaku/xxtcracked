@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -63,6 +64,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -149,7 +151,7 @@ fun XxtCrackedScreen(
     var wasOnboardingFullscreen by remember { mutableStateOf(false) }
     var signDetectRequestSeq by remember { mutableStateOf(0) }
 
-    // After onboarding finishes: land on the native "学习与作答" Home,
+    // After onboarding finishes: land on the native Study home,
     // whether the user entered an account (auto-login runs seamlessly in background) or skipped account setup.
     LaunchedEffect(onboardingFullscreen) {
         if (wasOnboardingFullscreen && !onboardingFullscreen) {
@@ -178,29 +180,18 @@ fun XxtCrackedScreen(
         }
     }
 
-    val returnToStudy: () -> Unit = {
+    val returnToTask: () -> Unit = {
         selectTab(AppTab.STUDY)
-        if (liveState.running && studyV2State.route !is StudyV2Route.WebPage) {
+        if (studyV2State.route !is StudyV2Route.WebPage) {
             studyV2State.resumeLastWebPage()
         }
     }
-
-    // Hint user when the running task's floating pill turns translucent (ghosted) after switching away
-    val isGhostPillActive = !onboardingFullscreen &&
-        liveState.running &&
-        (activeTab != AppTab.STUDY || studyV2State.route !is StudyV2Route.WebPage) &&
-        liveState.stage != "sign_success"
-    var wasGhostPillActive by remember { mutableStateOf(false) }
-    LaunchedEffect(isGhostPillActive) {
-        if (isGhostPillActive && !wasGhostPillActive) {
-            snackbarHostState.showSnackbar("双击悬浮窗可返回任务")
-        }
-        wasGhostPillActive = isGhostPillActive
-    }
+    val onReturnToTask = returnToTask.takeIf { !webModalOpen && (liveState.running || liveState.needsAttention) }
+    val latestReturnToTask by rememberUpdatedState(onReturnToTask)
 
     // Account switch flow:
     // - While switching: run logout/login silently in the hidden WebView (NEVER show browser UI!)
-    // - On completion: automatically return to native Home, jump to "学习与作答", and refresh courses.
+    // - On completion: return to the native Study home and refresh courses.
     LaunchedEffect(Unit) {
         PythonBackendManager.accountSwitchEvents.collect { payload ->
             when {
@@ -302,10 +293,10 @@ fun XxtCrackedScreen(
             },
             title = {
                 val titleText = when {
-                    activeTab != AppTab.STUDY -> activeTab.fullLabel
+                    activeTab != AppTab.STUDY -> activeTab.label
                     v2Route is StudyV2Route.CourseDetail -> v2Route.course.name
                     v2Route is StudyV2Route.WebPage -> v2Route.title
-                    else -> "超星学习通【破解版】"
+                    else -> activeTab.label
                 }
                 val subtitleText = if (activeTab == AppTab.STUDY) {
                     when (v2Route) {
@@ -504,8 +495,9 @@ fun XxtCrackedScreen(
                     signDetectRequestSeq++
                 },
                 signDetectRequestSeq = signDetectRequestSeq,
+                onReturnToTask = onReturnToTask,
                 onGhostPillBoundsChanged = { rect ->
-                    onRegisterGhostPillHandler(rect, returnToStudy)
+                    onRegisterGhostPillHandler(rect) { latestReturnToTask?.invoke() }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -548,7 +540,7 @@ fun XxtCrackedScreen(
                                             selected = activeTab == tab,
                                             onClick = { selectTab(tab) },
                                             icon = { Icon(tab.icon, contentDescription = null) },
-                                            label = { Text(tab.fullLabel) },
+                                            label = { Text(tab.label) },
                                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                                         )
                                     }
@@ -588,7 +580,7 @@ fun XxtCrackedScreen(
                                         NavigationRailItem(
                                             selected = activeTab == tab,
                                             onClick = { selectTab(tab) },
-                                            icon = { Icon(tab.icon, contentDescription = tab.fullLabel) },
+                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
                                             alwaysShowLabel = false,
                                         )
                                     }
@@ -621,8 +613,10 @@ fun XxtCrackedScreen(
                                     NavigationBarItem(
                                         selected = activeTab == tab,
                                         onClick = { selectTab(tab) },
-                                        icon = { Icon(tab.icon, contentDescription = null) },
-                                        label = { Text(tab.shortLabel, maxLines = 1) },
+                                        icon = {
+                                            Icon(tab.icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                                        },
+                                        label = { Text(tab.label, maxLines = 1, softWrap = false) },
                                     )
                                 }
                             }

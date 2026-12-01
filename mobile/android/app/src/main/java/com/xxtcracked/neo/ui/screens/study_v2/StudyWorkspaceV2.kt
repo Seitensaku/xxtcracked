@@ -6,13 +6,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,12 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,6 +95,7 @@ fun StudyWorkspaceV2Content(
     onGoToAccountSettings: () -> Unit = {},
     onJumpToSignAndDetect: () -> Unit = {},
     signDetectRequestSeq: Int = 0,
+    onReturnToTask: (() -> Unit)?,
     onGhostPillBoundsChanged: (Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -466,34 +460,6 @@ fun StudyWorkspaceV2Content(
                             }
                         }
                     }
-
-                    // Floating resume bar with M3 Expressive spring entrance/exit
-                    AnimatedVisibility(
-                        visible = liveState.running || liveState.needsAttention,
-                        enter = slideInVertically(
-                            initialOffsetY = { it / 2 },
-                            animationSpec = NeoMotion.expressiveSpatialSpring(),
-                        ) + fadeIn(NeoMotion.emphasizedEnterTween(220)) + scaleIn(
-                            initialScale = 0.92f,
-                            animationSpec = NeoMotion.expressiveSpatialSpring(),
-                        ),
-                        exit = slideOutVertically(
-                            targetOffsetY = { it / 2 },
-                            animationSpec = NeoMotion.emphasizedExitTween(160),
-                        ) + fadeOut(NeoMotion.emphasizedExitTween(130)) + scaleOut(
-                            targetScale = 0.94f,
-                            animationSpec = NeoMotion.emphasizedExitTween(160),
-                        ),
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        BackgroundTaskResumeBar(
-                            liveState = liveState,
-                            onResumeWeb = { studyState.resumeLastWebPage() },
-                            onStopTask = { PythonBackendManager.stopCurrentTask() },
-                        )
-                    }
                 }
             }
         }
@@ -503,7 +469,7 @@ fun StudyWorkspaceV2Content(
         val isPostSolveBanner = liveState.stage == "pending_submit" || liveState.stage == "submitted"
         val isStatusBanner = isSignSuccessBanner || isPostSolveBanner
         GeminiAuraBorderOverlay(
-            active = !onboardingFullscreen && (liveState.running || isStatusBanner),
+            active = !onboardingFullscreen && (liveState.running || liveState.needsAttention || isStatusBanner),
             showGlow = liveState.shouldShowGeminiGlow(),
             ghosted = (!isStudy || isV2NativeOverlay) && !isSignSuccessBanner,
             statusLabel = when (liveState.stage) {
@@ -512,11 +478,13 @@ fun StudyWorkspaceV2Content(
                 "submitted" -> "已提交"
                 else -> liveState.subtitle.ifBlank { liveState.title }
             },
+            onReturnToTask = onReturnToTask,
             onGhostPillBoundsChanged = onGhostPillBoundsChanged,
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Layer 4.5: Bottom floating warning when user taps the locked answering WebView during AI collecting / filling
+        // The touch-lock prompt belongs to the WebView and must leave with it.
+        if (!isV2WebViewMode) return@BoxWithConstraints
         val effectiveConsoleHeaderDp = if (consoleHeaderHeightPx > 0) {
             with(density) { consoleHeaderHeightPx.toDp() }
         } else {
@@ -528,7 +496,7 @@ fun StudyWorkspaceV2Content(
             maxOf(collapsedCardReserve, effectiveConsoleHeaderDp) + 10.dp
         }
         AnimatedVisibility(
-            visible = isV2WebViewMode && lockToastMessage != null,
+            visible = lockToastMessage != null,
             enter = slideInVertically(
                 initialOffsetY = { it / 2 },
                 animationSpec = NeoMotion.expressiveSpatialSpring(),
@@ -591,55 +559,6 @@ fun StudyWorkspaceV2Content(
                             )
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun BackgroundTaskResumeBar(
-    liveState: LiveUpdateState,
-    onResumeWeb: () -> Unit,
-    onStopTask: () -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        shape = RoundedCornerShape(20.dp),
-        shadowElevation = 6.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onResumeWeb() },
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(
-                imageVector = if (liveState.shouldShowGeminiGlow()) Icons.Rounded.AutoAwesome else Icons.Rounded.PlayCircleOutline,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = liveState.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${liveState.subtitle} · 点此回到网页",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (liveState.running) {
-                FilledTonalIconButton(onClick = onStopTask) {
-                    Icon(Icons.Rounded.StopCircle, contentDescription = "停止任务")
                 }
             }
         }

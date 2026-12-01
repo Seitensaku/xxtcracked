@@ -24,13 +24,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -57,14 +58,13 @@ import com.xxtcracked.neo.service.LiveUpdateState
 
 enum class AppTab(
     val key: String,
-    val shortLabel: String,
-    val fullLabel: String,
+    val label: String,
     val webTab: String,
     val icon: ImageVector,
 ) {
-    STUDY("study", "学习与作答", "学习与作答", "console", Icons.Rounded.AutoAwesome),
-    SIGN("sign", "签到", "签到", "sign", Icons.Rounded.LocationOn),
-    SETTINGS("settings", "账号与 AI", "账号与 AI 设置", "settings", Icons.Rounded.Settings);
+    STUDY("study", "学习", "console", Icons.AutoMirrored.Filled.MenuBook),
+    SIGN("sign", "签到", "sign", Icons.Filled.CheckCircle),
+    SETTINGS("settings", "设置", "settings", Icons.Filled.Settings);
 
     companion object {
         fun fromKey(key: String?): AppTab = entries.firstOrNull { it.key == key } ?: STUDY
@@ -72,7 +72,7 @@ enum class AppTab(
 }
 
 /**
- * Collapsible Study console card header shown ONLY on the "学习与作答" tab.
+ * Collapsible console card header shown on the Study task page.
  * Fuses in-app Live Updates progress & stop controls with drag/tap expand-collapse.
  */
 @Composable

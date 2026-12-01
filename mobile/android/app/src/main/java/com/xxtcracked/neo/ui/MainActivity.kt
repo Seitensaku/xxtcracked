@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
                 val dt = now - lastGhostTapTimeMs
                 val dist = hypot(ev.x - lastGhostTapX, ev.y - lastGhostTapY)
                 if (dt in 40L..360L && dist < 120f) {
-                    // Quick double-tap inside the ghosted pill -> return directly to "学习与作答"
+                    // Quick double-tap inside the ghosted pill returns to the task page.
                     lastGhostTapTimeMs = 0L
                     onGhostPillDoubleTap?.invoke()
                     return true

@@ -592,43 +592,56 @@ def split_questions_into_batches(
     if not questions:
         return []
     heavy_thinking = _is_heavy_thinking_config(config)
-    # 增大每批容量减少碎片化：
-    # - 标准/低中思考：每批最多 35 题 / 权重 40（1~35 题直出不拆，50 题拆 25+25，100 题拆 34+33+33）
-    # - 高深度思考：每批最多 20 题 / 权重 22（100 题拆 5 批 × 20 题）
+    # 智能分批上限：
+    # - 标准/低中思考：每批最多 35 题 / 权重 40 / 最多 16 张图
+    # - 高深度思考（high / max / reasoner / thinking）：每批最多 20 题 / 权重 22 / 最多 8 张图
+    #   （例如 12 张字体混淆高清图会自动均匀拆分为 6+6，既降低手机后台断连风险又能边推边填）
     max_weight = 22.0 if heavy_thinking else 40.0
     max_items = 20 if heavy_thinking else 35
+    max_images = 8 if heavy_thinking else 16
 
     weights = [_estimate_question_weight(q) for q in questions]
+    has_img_flags = [bool(q.get("image_b64") or q.get("image")) for q in questions]
     total_w = sum(weights)
-    if len(questions) <= max_items and total_w <= max_weight:
+    total_imgs = sum(1 for flag in has_img_flags if flag)
+    if len(questions) <= max_items and total_w <= max_weight and total_imgs <= max_images:
         return [list(questions)]
 
-    # 先按上限估算最少批次数 k，再将总权重均匀分配到 k 批，避免出现“35+35+35+2”的畸形尾批
+    # 先按上限估算最少批次数 k，再将总权重/图片数均匀分配到 k 批，避免出现“8+1”的畸形尾批
     k = max(
         math.ceil(len(questions) / max_items),
         math.ceil(total_w / max_weight),
+        math.ceil(total_imgs / max_images) if total_imgs > 0 else 1,
     )
     target_w = total_w / k
 
     batches: list[list[dict[str, Any]]] = []
     cur_batch: list[dict[str, Any]] = []
     cur_weight = 0.0
+    cur_imgs = 0
 
-    for idx, (q, qw) in enumerate(zip(questions, weights)):
+    for idx, (q, qw, q_has_img) in enumerate(zip(questions, weights, has_img_flags)):
         remaining_items = len(questions) - idx
         remaining_slots = k - len(batches)
         if cur_batch and remaining_slots > 1:
             slot_target_n = math.ceil((remaining_items + len(cur_batch)) / remaining_slots)
-            over_hard = len(cur_batch) >= max_items or (cur_weight + qw > max_weight)
+            over_hard = (
+                len(cur_batch) >= max_items
+                or (cur_weight + qw > max_weight)
+                or (q_has_img and cur_imgs + 1 > max_images)
+            )
             over_balanced = len(cur_batch) >= slot_target_n or (cur_weight + qw > target_w * 1.12 and cur_weight >= target_w * 0.72)
             # 仅当剩余题目足够填满剩余批次时才切分
             if (over_hard or over_balanced) and remaining_items >= remaining_slots:
                 batches.append(cur_batch)
                 cur_batch = [q]
                 cur_weight = qw
+                cur_imgs = 1 if q_has_img else 0
                 continue
         cur_batch.append(q)
         cur_weight += qw
+        if q_has_img:
+            cur_imgs += 1
 
     if cur_batch:
         batches.append(cur_batch)
@@ -658,6 +671,38 @@ def _is_fatal_ai_error(exc: BaseException) -> bool:
 def _is_rate_limit_error(exc: BaseException) -> bool:
     msg = str(exc or "").lower()
     return any(k in msg for k in ("http 429", "rate limit", "too many requests", "resource exhausted", "overloaded"))
+
+
+def _is_transient_network_error(exc: BaseException) -> bool:
+    """Detect mobile background/network drops (e.g. Errno 103, EOF, reset) worth retrying before splitting."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return int(getattr(exc, "code", 0) or 0) in (502, 503, 504)
+    if isinstance(
+        exc,
+        (
+            ConnectionResetError,
+            ConnectionAbortedError,
+            BrokenPipeError,
+            TimeoutError,
+            urllib.error.URLError,
+        ),
+    ):
+        return True
+    msg = str(exc or "").lower()
+    return any(
+        k in msg
+        for k in (
+            "errno 103",
+            "software caused connection abort",
+            "connection reset",
+            "unexpected_eof",
+            "eof occurred",
+            "remote end closed",
+            "broken pipe",
+            "timed out",
+            "temporarily unavailable",
+        )
+    )
 
 
 def _run_single_ai_call(
@@ -707,7 +752,7 @@ def _run_batch_with_retry(
         return {}
 
     last_exc: BaseException | None = None
-    max_attempts = 2
+    max_attempts = 3
     for attempt in range(max_attempts):
         if should_stop and should_stop():
             return {}
@@ -742,7 +787,15 @@ def _run_batch_with_retry(
                 if not _sleep_cancelable(wait_s, should_stop):
                     return {}
                 continue
-            # 超时 / JSON 截断等错误直接跳出尝试二分降级
+            if _is_transient_network_error(exc) and attempt + 1 < max_attempts:
+                wait_s = 2.0 * (attempt + 1)
+                log_msg(
+                    f"  [网络重连] {batch_label} 遇到连接中断（{str(exc)[:80]}），{wait_s:.0f}s 后重试 ({attempt + 1}/{max_attempts - 1})..."
+                )
+                if not _sleep_cancelable(wait_s, should_stop):
+                    return {}
+                continue
+            # JSON 截断或重试后仍异常 -> 跳出尝试二分降级
             break
 
     # 自动二分降级：把失败批次对半拆成两小批分别求解，彻底避免大题拖垮整批超时

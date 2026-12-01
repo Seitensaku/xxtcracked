@@ -1126,35 +1126,39 @@ def build_scroll_question_js(
             const isTallQuestion = r.height > (Math.max(240, m.clipB - m.clipT) - 72);
 
             if (sliceOffsetY <= 1) {{
-                // 第一段：将祖先 iframe 滚入视口；高题从顶部对齐（避免 block:'center' 切掉题干顶部！），普通题居中
+                // 第一段：将祖先 iframe 滚入视口；嵌套 iframe 或高题统一从顶部对齐（避免 block:'center' 把题干顶出 iframe 可见区！）
                 for (const fe of frameChain) {{
                     try {{ fe.scrollIntoView({{ block: 'start', inline: 'start', behavior: 'instant' }}); }} catch (e) {{}}
                 }}
+                const alignStart = isTallQuestion || frameChain.length > 0;
                 try {{
-                    el.scrollIntoView({{ block: isTallQuestion ? 'start' : 'center', inline: 'start', behavior: 'instant' }});
+                    el.scrollIntoView({{ block: alignStart ? 'start' : 'center', inline: 'start', behavior: 'instant' }});
                 }} catch (e) {{}}
 
-                m = measureRect();
-                r = m.r; ox = m.ox; oy = m.oy;
-                const absTop = r.top + oy;
-                const absLeft = r.left + ox;
-                let dy = 0, dx = 0;
-                if (isTallQuestion) {{
-                    const desiredTop = Math.max(m.clipT + 12, 18);
-                    if (Math.abs(absTop - desiredTop) > 10) {{
-                        dy = absTop - desiredTop;
+                for (let settlePass = 0; settlePass < 2; settlePass++) {{
+                    m = measureRect();
+                    r = m.r; ox = m.ox; oy = m.oy;
+                    const absTop = r.top + oy;
+                    const absLeft = r.left + ox;
+                    let dy = 0, dx = 0;
+                    if (alignStart) {{
+                        const desiredTop = Math.max(m.clipT + 12, 18);
+                        if (absTop < m.clipT + 6 || absTop > m.clipB - 60 || Math.abs(absTop - desiredTop) > 16) {{
+                            dy = absTop - desiredTop;
+                        }}
+                    }} else if (absTop < m.clipT + 10 || absTop + r.height > m.clipB - 12) {{
+                        dy = absTop - Math.max(m.clipT + 20, 48);
                     }}
-                }} else if (absTop < m.clipT + 10 || absTop + r.height > m.clipB - 12) {{
-                    dy = absTop - Math.max(m.clipT + 20, 64);
-                }}
-                if (absLeft < 8) {{
-                    dx = absLeft - 12;
-                }} else if ((window.scrollX || 0) > 0 && absLeft + r.width > vw) {{
-                    dx = Math.max(-(window.scrollX || 0), absLeft - 12);
-                }}
-                if (dy !== 0) scrollVerticalBy(dy);
-                if (dx !== 0) {{
-                    try {{ window.scrollBy({{ left: dx, top: 0, behavior: 'instant' }}); }} catch (e) {{}}
+                    if (absLeft < 8) {{
+                        dx = absLeft - 12;
+                    }} else if ((window.scrollX || 0) > 0 && absLeft + r.width > vw) {{
+                        dx = Math.max(-(window.scrollX || 0), absLeft - 12);
+                    }}
+                    if (Math.abs(dy) < 3 && Math.abs(dx) < 3) break;
+                    if (Math.abs(dy) >= 3) scrollVerticalBy(dy);
+                    if (Math.abs(dx) >= 3) {{
+                        try {{ window.scrollBy({{ left: dx, top: 0, behavior: 'instant' }}); }} catch (e) {{}}
+                    }}
                 }}
                 m = measureRect();
                 r = m.r; ox = m.ox; oy = m.oy;

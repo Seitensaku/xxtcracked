@@ -1,6 +1,6 @@
 [project]
 name = "studystudio-neo"
-version = "2.2.0"
+version = "2.2.1"
 description = "Cross-platform StudyStudio Neo (Pure Python core + Responsive HTML UI + System WebView)"
 requires-python = ">=3.10"
 dependencies = [
