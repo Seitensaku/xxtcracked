@@ -185,6 +185,7 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 10px 12px;
   background: var(--header-bg);
   border-bottom: 1px solid var(--border);
@@ -195,8 +196,16 @@ html, body {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 1;
   font-weight: 700;
   font-size: 14px;
+}
+
+.brand-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand-logo {
@@ -215,6 +224,8 @@ html, body {
   background: rgba(var(--primary-rgb), 0.16);
   color: var(--text-accent);
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tab-bar {
@@ -233,6 +244,9 @@ html, body {
   padding: 9px 6px 10px;
   font-size: 12.5px;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease-point), background var(--dur-fast) var(--ease-point);
 }
@@ -3306,6 +3320,47 @@ body.ob-active .app-shell {
 
 .sign-guide-bullets strong {
   color: var(--text);
+}
+
+/* ==================== 窄宽度面板紧凑兜底（防止笔记本或手动拖窄时标题/页签挤压换行） ==================== */
+@media (max-width: 365px) {
+  .app-header {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .brand {
+    font-size: 13px;
+    gap: 6px;
+  }
+
+  .brand-logo {
+    width: 21px;
+    height: 21px;
+  }
+
+  .badge {
+    font-size: 10px;
+    padding: 2px 6px;
+  }
+
+  .tab-btn {
+    font-size: 11.5px;
+    padding: 8px 4px 9px;
+  }
+
+  .tab-content {
+    padding: 8px;
+  }
+
+  .card {
+    padding: 10px;
+  }
+
+  .form-row label {
+    min-width: 56px;
+    font-size: 12px;
+  }
 }
 
 

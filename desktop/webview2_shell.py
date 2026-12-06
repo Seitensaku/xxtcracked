@@ -773,6 +773,31 @@ class WebView2Bridge(BrowserBridge):
         return holder["result"]
 
 
+def _get_window_dpi_scale(hwnd: int = 0) -> float:
+    """Return the active monitor DPI scale factor (e.g. 1.0, 1.25, 1.5, 1.75, 2.0)."""
+    dpi = 96
+    try:
+        user32 = ctypes.windll.user32
+        if hwnd:
+            fn = getattr(user32, "GetDpiForWindow", None)
+            if fn is not None:
+                fn.argtypes = [ctypes.c_void_p]
+                fn.restype = ctypes.c_uint
+                val = int(fn(ctypes.c_void_p(hwnd)))
+                if 72 <= val <= 480:
+                    dpi = val
+        if dpi == 96:
+            fn_sys = getattr(user32, "GetDpiForSystem", None)
+            if fn_sys is not None:
+                fn_sys.restype = ctypes.c_uint
+                val = int(fn_sys())
+                if 72 <= val <= 480:
+                    dpi = val
+    except Exception:
+        pass
+    return max(1.0, min(3.5, float(dpi) / 96.0))
+
+
 def launch_desktop_shell(
     bridge: WebView2Bridge,
     controller: PipelineController,
@@ -780,13 +805,31 @@ def launch_desktop_shell(
     on_close: Any = None,
 ) -> None:
     """Create and run the Windows Forms dual-WebView2 window on a proper STA thread."""
+    dpi_set = False
     try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+        # Prefer Per-Monitor Aware V2 (-4) so switching between external monitor & laptop screen updates DPI cleanly
+        fn_ctx = getattr(ctypes.windll.user32, "SetProcessDpiAwarenessContext", None)
+        if fn_ctx is not None:
+            fn_ctx.argtypes = [ctypes.c_void_p]
+            fn_ctx.restype = ctypes.c_int
+            dpi_set = bool(fn_ctx(ctypes.c_void_p(-4)))
     except Exception:
+        dpi_set = False
+    if not dpi_set:
         try:
-            ctypes.windll.user32.SetProcessDPIAware()
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            dpi_set = True
         except Exception:
             pass
+    if not dpi_set:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            dpi_set = True
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
 
     lib_dir = _add_webview2_dll_path()
 
@@ -846,6 +889,7 @@ def launch_desktop_shell(
         Orientation,
         Panel,
         SaveFileDialog,
+        Screen,
         SplitContainer,
         TextBox,
         TextFormatFlags,
@@ -1118,12 +1162,23 @@ def launch_desktop_shell(
             url_box.Size = Size(460, 18)
             url_box.Text = CHAOXING_HOME_URL
 
+            def current_dpi_scale() -> float:
+                hwnd = form.Handle.ToInt64() if form.IsHandleCreated else 0
+                return _get_window_dpi_scale(hwnd)
+
+            def px(logical_px: float, scale: float | None = None) -> int:
+                sc = current_dpi_scale() if scale is None else scale
+                return max(1, int(round(float(logical_px) * sc)))
+
             def sync_nav_layout(_s: Any = None, _e: Any = None, force_repaint: bool = False) -> None:
                 try:
                     # Keep the editor and its rounded surround in the same pane
                     # layout, with valid pixels before exposing added width.
-                    w = max(80, nav_panel.ClientSize.Width - 230)
-                    bw = max(40, w - 20)
+                    sc = current_dpi_scale()
+                    pad_r = px(6, sc)
+                    inner_pad = px(10, sc)
+                    w = max(px(80, sc), nav_panel.ClientSize.Width - url_wrap.Left - pad_r)
+                    bw = max(px(40, sc), w - inner_pad * 2)
                     resized = url_wrap.Width != w
                     # Prepare a growing layered editor while its parent still
                     # clips to the old width. Expose it only after its added
@@ -1135,6 +1190,9 @@ def launch_desktop_shell(
                         url_wrap.Width = w
                     if url_box.Width != bw:
                         url_box.Width = bw
+                    box_y = max(2, (url_wrap.Height - url_box.PreferredHeight) // 2)
+                    if url_box.Left != inner_pad or url_box.Top != box_y:
+                        url_box.Location = Point(inner_pad, box_y)
                     if force_repaint or resized:
                         # Only flush the 40 px toolbar, never either WebView2.
                         # Include the layered editor so its newly exposed area
@@ -1270,6 +1328,100 @@ def launch_desktop_shell(
                     splitter.Invalidate()
                     notify_ui_drag()
 
+            layout_state: dict[str, Any] = {
+                "user_dragged": False,
+                "last_dpi": 0.0,
+                "applying": False,
+            }
+
+            def apply_dpi_chrome_layout() -> float:
+                """Scale left browser toolbar, buttons, URL bar, lock banner & form min size to the active monitor DPI."""
+                sc = current_dpi_scale()
+                try:
+                    nav_h = px(40, sc)
+                    btn_w = px(68, sc)
+                    btn_h = px(28, sc)
+                    btn_y = max(2, (nav_h - btn_h) // 2)
+                    pad_x = px(6, sc)
+                    gap = px(4, sc)
+
+                    if nav_panel.Height != nav_h:
+                        nav_panel.Height = nav_h
+                    for idx_b, b_ctrl in enumerate((btn_back, btn_reload, btn_home)):
+                        bx = pad_x + idx_b * (btn_w + gap)
+                        b_ctrl.Location = Point(bx, btn_y)
+                        b_ctrl.Size = Size(btn_w, btn_h)
+
+                    url_x = pad_x + 3 * (btn_w + gap) + px(2, sc)
+                    url_wrap.Location = Point(url_x, btn_y)
+                    url_wrap.Height = btn_h
+
+                    lock_h = px(28, sc)
+                    if lock_banner.Height != lock_h:
+                        lock_banner.Height = lock_h
+
+                    try:
+                        wa = Screen.FromControl(form).WorkingArea
+                        min_w = min(px(900, sc), max(640, int(wa.Width * 0.85)))
+                        min_h = min(px(560, sc), max(460, int(wa.Height * 0.85)))
+                        form.MinimumSize = Size(min_w, min_h)
+                    except Exception:
+                        pass
+
+                    sync_nav_layout(force_repaint=True)
+                except Exception as ex:
+                    log.warning(f"应用 DPI 顶栏布局失败: {ex}")
+                return sc
+
+            def apply_adaptive_splitter_layout(force_auto: bool = False, saved_dist: int = 0) -> None:
+                """Auto-size right HTML control panel to a comfortable logical CSS width across any DPI/laptop screen."""
+                if form.IsDisposed or splitter.Panel1Collapsed or layout_state["applying"]:
+                    return
+                if form.WindowState == FormWindowState.Minimized:
+                    return
+                total_w = int(splitter.ClientSize.Width or form.ClientSize.Width or 0)
+                if total_w < 300:
+                    return
+                layout_state["applying"] = True
+                try:
+                    sc = current_dpi_scale()
+                    layout_state["last_dpi"] = sc
+                    split_w = px(6, sc)
+                    logical_w = total_w / sc
+
+                    # Target 350~400 logical CSS px on the right panel (never cramped on 150%/175%/200% laptop screens)
+                    # while keeping at least ~56% width for Chaoxing on narrow screens.
+                    target_p2_logical = min(400.0, max(350.0, logical_w * 0.29))
+                    if logical_w < 980.0:
+                        target_p2_logical = min(target_p2_logical, max(310.0, logical_w * 0.42))
+                    target_p2_px = px(target_p2_logical, sc)
+
+                    p2_min = min(px(320, sc), max(120, int(total_w * 0.36)))
+                    p1_min = min(px(420, sc), max(160, int(total_w - p2_min - split_w - 20)))
+                    p2_min = min(p2_min, max(100, int(total_w - p1_min - split_w)))
+                    max_dist = max(p1_min, int(total_w - p2_min - split_w))
+
+                    if not force_auto and saved_dist > 0:
+                        target_dist = max(p1_min, min(max_dist, int(saved_dist)))
+                    elif not force_auto and layout_state["user_dragged"]:
+                        target_dist = max(p1_min, min(max_dist, int(splitter.SplitterDistance)))
+                    else:
+                        target_dist = max(p1_min, min(max_dist, int(total_w - target_p2_px - split_w)))
+
+                    # Reset min sizes first so WinForms SplitContainer never throws InvalidOperationException on DPI/width changes
+                    splitter.Panel1MinSize = 25
+                    splitter.Panel2MinSize = 25
+                    if splitter.SplitterWidth != split_w:
+                        splitter.SplitterWidth = split_w
+                    splitter.SplitterDistance = target_dist
+                    splitter.Panel1MinSize = p1_min
+                    splitter.Panel2MinSize = p2_min
+                    sync_nav_layout()
+                except Exception as ex:
+                    log.warning(f"自适应分栏布局调整失败: {ex}")
+                finally:
+                    layout_state["applying"] = False
+
             def on_splitter_mouse_move(_s: Any, e: Any) -> None:
                 if splitter.Panel1Collapsed:
                     return
@@ -1282,6 +1434,7 @@ def launch_desktop_shell(
                     max_d = max(min_d, int(splitter.ClientSize.Width - splitter.Panel2MinSize - splitter.SplitterWidth))
                     target_d = max(min_d, min(max_d, int(cur_x - splitter_drag["offset"])))
                     if target_d != splitter.SplitterDistance:
+                        layout_state["user_dragged"] = True
                         try:
                             splitter.SplitterDistance = target_d
                         except Exception:
@@ -1327,9 +1480,43 @@ def launch_desktop_shell(
             def on_window_resize_end(_s: Any, _e: Any) -> None:
                 window_resize["active"] = False
                 notify_ui_drag()
+                if not form.IsDisposed and not splitter.Panel1Collapsed:
+                    cur_sc = current_dpi_scale()
+                    if abs(cur_sc - layout_state["last_dpi"]) > 0.01:
+                        layout_state["user_dragged"] = False
+                        apply_dpi_chrome_layout()
+                        apply_adaptive_splitter_layout(force_auto=True)
+                    else:
+                        apply_adaptive_splitter_layout(force_auto=not layout_state["user_dragged"])
+
+            def on_form_size_changed(_s: Any, _e: Any) -> None:
+                if form.IsDisposed or form.WindowState == FormWindowState.Minimized:
+                    return
+                if splitter.Panel1Collapsed or splitter_drag["active"] or window_resize["active"]:
+                    return
+                cur_sc = current_dpi_scale()
+                if abs(cur_sc - layout_state["last_dpi"]) > 0.01:
+                    layout_state["user_dragged"] = False
+                    apply_dpi_chrome_layout()
+                    apply_adaptive_splitter_layout(force_auto=True)
+                else:
+                    apply_adaptive_splitter_layout(force_auto=not layout_state["user_dragged"])
+
+            def on_dpi_changed(_s: Any, _e: Any) -> None:
+                if form.IsDisposed:
+                    return
+                layout_state["user_dragged"] = False
+                apply_dpi_chrome_layout()
+                if not splitter.Panel1Collapsed:
+                    apply_adaptive_splitter_layout(force_auto=True)
 
             form.ResizeBegin += on_window_resize_begin
             form.ResizeEnd += on_window_resize_end
+            form.SizeChanged += on_form_size_changed
+            try:
+                form.DpiChanged += on_dpi_changed
+            except Exception:
+                pass
 
             form.Controls.Add(splitter)
 
@@ -1743,13 +1930,12 @@ def launch_desktop_shell(
                     else:
                         onboarding_ui_state["fullscreen"] = False
                         splitter.Panel1Collapsed = False
-                        w = max(960, form.ClientSize.Width)
-                        splitter.Panel1MinSize = 420
-                        splitter.Panel2MinSize = 340
                         saved = onboarding_ui_state["saved_distance"]
-                        target_dist = saved if 420 <= saved <= max(480, w - 340) else max(480, w - 410)
-                        splitter.SplitterDistance = target_dist
-                        sync_nav_layout()
+                        apply_dpi_chrome_layout()
+                        apply_adaptive_splitter_layout(
+                            force_auto=(saved <= 0 or not layout_state["user_dragged"]),
+                            saved_dist=saved,
+                        )
                         ensure_chaoxing_started()
                 except Exception as ob_ex:
                     log.warning(f"切换引导全屏布局失败: {ob_ex}")
@@ -1796,19 +1982,14 @@ def launch_desktop_shell(
                     save_text_file_dialog,
                 )
                 need_onboarding = not bool(load_config().get("onboarding_completed", False))
-                try:
-                    w = max(960, form.ClientSize.Width)
-                    splitter.Panel1MinSize = 420
-                    splitter.Panel2MinSize = 340
-                    splitter.SplitterDistance = max(480, w - 410)
-                except Exception:
-                    pass
+                layout_state["user_dragged"] = False
+                apply_dpi_chrome_layout()
                 if need_onboarding:
                     # 首次启动直接以窗口内全屏展示使用教程，零左侧网页闪烁
                     onboarding_ui_state["fullscreen"] = True
                     splitter.Panel1Collapsed = True
                 else:
-                    sync_nav_layout()
+                    apply_adaptive_splitter_layout(force_auto=True)
                     ensure_chaoxing_started()
                 ui_wv.EnsureCoreWebView2Async(None)
 
