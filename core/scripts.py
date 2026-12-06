@@ -868,6 +868,43 @@ def build_prepare_question_visual_js(index: int, card_index: int | None = None) 
                 node.setAttribute('data-neo-fit-orig', node.getAttribute('style') || '');
             }};
 
+            // 0. 窄屏桌面容器横向自适应：防止 900px/1100px 桌面版居中容器在手机 360px 视口中把题目挤出右边界（导致只截到左侧题号细条）
+            try {{
+                if (topVw < 760) {{
+                    const initR = el.getBoundingClientRect();
+                    if (initR.width > topVw - 8 || initR.left > topVw * 0.22) {{
+                        let anc = el;
+                        for (let depth = 0; depth < 12 && anc; depth++) {{
+                            const ar = anc.getBoundingClientRect ? anc.getBoundingClientRect() : null;
+                            if (anc === el || anc === (ctx.doc && ctx.doc.body) || (ar && (ar.width > topVw - 4 || ar.left > topVw * 0.18))) {{
+                                saveStyle(anc);
+                                anc.style.setProperty('width', '100%', 'important');
+                                anc.style.setProperty('max-width', '100%', 'important');
+                                anc.style.setProperty('min-width', '0', 'important');
+                                anc.style.setProperty('margin-left', '0', 'important');
+                                anc.style.setProperty('margin-right', '0', 'important');
+                                anc.style.setProperty('box-sizing', 'border-box', 'important');
+                                anc.style.setProperty('float', 'none', 'important');
+                            }}
+                            if (anc.scrollLeft && anc.scrollLeft > 0) anc.scrollLeft = 0;
+                            if (ctx.doc && anc === ctx.doc.body) break;
+                            anc = anc.parentElement;
+                        }}
+                        if (targetWin && typeof targetWin.scrollTo === 'function') {{
+                            try {{ targetWin.scrollTo(0, targetWin.scrollY || 0); }} catch (e) {{}}
+                        }}
+                        const afterR = el.getBoundingClientRect();
+                        const fullElW = Math.max(afterR.width || 0, el.scrollWidth || 0);
+                        if (fullElW > topVw - 4) {{
+                            const zRatio = Math.max(0.45, Math.min(0.98, (topVw - 14) / fullElW));
+                            saveStyle(el);
+                            el.setAttribute('data-neo-fit-scaled', '1');
+                            el.style.setProperty('zoom', String(zRatio), 'important');
+                        }}
+                    }}
+                }}
+            }} catch (e) {{}}
+
             // 1. Trigger any lazy-loaded images inside the question
             let imgTotal = 0;
             let imgPending = 0;
@@ -1031,8 +1068,7 @@ def build_scroll_question_js(
             }} catch (e) {{}}
 
             const vv = window.visualViewport;
-            const vvScale = (vv && vv.scale) ? vv.scale : 1;
-            const useVv = !!(vv && vv.width > 80 && vv.height > 80 && Math.abs(vvScale - 1) > 0.04);
+            const useVv = !!(vv && vv.width > 80 && vv.height > 80);
             const vvOffX = useVv ? (vv.offsetLeft || 0) : 0;
             const vvOffY = useVv ? (vv.offsetTop || 0) : 0;
             const vw = useVv ? vv.width : (window.innerWidth || 1000);
@@ -1151,13 +1187,24 @@ def build_scroll_question_js(
                     }}
                     if (absLeft < 8) {{
                         dx = absLeft - 12;
+                    }} else if (absLeft > 24 && absLeft + Math.min(r.width, vw * 0.85) > vw) {{
+                        dx = absLeft - 12;
                     }} else if ((window.scrollX || 0) > 0 && absLeft + r.width > vw) {{
                         dx = Math.max(-(window.scrollX || 0), absLeft - 12);
                     }}
                     if (Math.abs(dy) < 3 && Math.abs(dx) < 3) break;
                     if (Math.abs(dy) >= 3) scrollVerticalBy(dy);
                     if (Math.abs(dx) >= 3) {{
-                        try {{ window.scrollBy({{ left: dx, top: 0, behavior: 'instant' }}); }} catch (e) {{}}
+                        let remX = dx;
+                        for (const w of winChain) {{
+                            if (Math.abs(remX) < 2) break;
+                            try {{
+                                const bx = w.scrollX || (w.document && w.document.documentElement ? w.document.documentElement.scrollLeft : 0) || 0;
+                                w.scrollBy({{ left: remX, top: 0, behavior: 'instant' }});
+                                const ax = w.scrollX || (w.document && w.document.documentElement ? w.document.documentElement.scrollLeft : 0) || 0;
+                                remX -= (ax - bx);
+                            }} catch (e) {{}}
+                        }}
                     }}
                 }}
                 m = measureRect();
@@ -1560,7 +1607,54 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                     }} catch (e) {{}}
                 }}
 
-                // 4. 写入 UEditor 内容并强制 sync() 同步，触发全套变更/失焦事件（兼容大小写事件名）
+                // 若在整卷预览中 realTA 尚未匹配到，根据 answerEditor<qid> 推导对应的隐藏提交域 answer<qid>（可能位于 #submitTest 顶层）
+                if ((!realTA || realTA === ueTA) && ueTA) {{
+                    try {{
+                        const srcKey = String(ueTA.id || ueTA.name || '').trim();
+                        if (/^answerEditor\\d+/i.test(srcKey)) {{
+                            const derived = srcKey.replace(/^answerEditor/i, 'answer');
+                            const candReal = ctx.doc.getElementById(derived)
+                                || ctx.doc.querySelector(`[name="${{derived}}"]`);
+                            if (candReal && candReal !== ueTA) {{
+                                realTA = candReal;
+                            }}
+                        }}
+                    }} catch (e) {{}}
+                }}
+
+                // 4. 完整模拟人工「聚焦 -> 写入 -> 同步 -> 输入事件 -> 真实失焦」触发学习通整卷预览的 AJAX 自动保存！
+                const ueWin = ueFrame.contentWindow || ctx.win;
+                const ueDoc = ueFrame.contentDocument || (ed && ed.document) || null;
+                const ueBody = (ueDoc && ueDoc.body) || (ed && ed.body) || null;
+                const dispatchInWin = (target, evName, kind) => {{
+                    if (!target) return;
+                    try {{
+                        const W = (target.ownerDocument && target.ownerDocument.defaultView) || ueWin || ctx.win;
+                        let ev = null;
+                        if (kind === 'focus' && typeof W.FocusEvent === 'function') {{
+                            ev = new W.FocusEvent(evName, {{ bubbles: evName === 'focusin' || evName === 'focusout', cancelable: false }});
+                        }} else if (kind === 'key' && typeof W.KeyboardEvent === 'function') {{
+                            ev = new W.KeyboardEvent(evName, {{ bubbles: true, cancelable: true, key: ' ' }});
+                        }} else {{
+                            ev = new W.Event(evName, {{ bubbles: evName !== 'blur' && evName !== 'focus', cancelable: true }});
+                        }}
+                        target.dispatchEvent(ev);
+                    }} catch (e) {{
+                        try {{ target.dispatchEvent(new Event(evName, {{ bubbles: true }})); }} catch (e2) {{}}
+                    }}
+                }};
+
+                // 4a. 先让编辑器真实获得焦点（学习通 preview.js 常在 focus 时记录初始态，未 focus 直接 blur 会跳过保存）
+                try {{
+                    if (ed && typeof ed.focus === 'function') ed.focus(true);
+                }} catch (e) {{}}
+                try {{ if (ueWin && typeof ueWin.focus === 'function') ueWin.focus(); }} catch (e) {{}}
+                try {{ if (ueBody && typeof ueBody.focus === 'function') ueBody.focus(); }} catch (e) {{}}
+                dispatchInWin(ueBody, 'focus', 'focus');
+                dispatchInWin(ueBody, 'focusin', 'focus');
+                try {{ if (ed && typeof ed.fireEvent === 'function') ed.fireEvent('focus'); }} catch (e) {{}}
+
+                // 4b. 写入 UEditor 内容并强制 sync() 同步
                 let ueSetOk = false;
                 if (ed) {{
                     try {{
@@ -1568,15 +1662,13 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                             ed.setContent(htmlContent);
                             ueSetOk = true;
                         }}
+                        if (typeof ed.getContent === 'function' && !stripHtmlText(ed.getContent())) {{
+                            if (typeof ed.execCommand === 'function') {{
+                                try {{ ed.execCommand('insertHtml', htmlContent); }} catch (e2) {{}}
+                            }}
+                        }}
                         if (typeof ed.sync === 'function') {{
                             ed.sync();
-                        }}
-                        if (typeof ed.fireEvent === 'function') {{
-                            ed.fireEvent('contentchange');
-                            ed.fireEvent('contentChange');
-                            ed.fireEvent('selectionchange');
-                            ed.fireEvent('keyup');
-                            ed.fireEvent('blur');
                         }}
                         if (!ueTA && ed.textarea) {{
                             ueTA = ed.textarea;
@@ -1584,18 +1676,25 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                     }} catch (e) {{}}
                 }}
 
-                // 5. 若 iframe 视觉体仍为空或未包含目标文本，直接写入 iframe body
-                try {{
-                    if (ueFrame.contentDocument && ueFrame.contentDocument.body) {{
-                        const body = ueFrame.contentDocument.body;
-                        if (!ueSetOk || !stripHtmlText(body.innerText || body.innerHTML)) {{
-                            body.innerHTML = htmlContent;
+                // 5. 若 iframe 视觉体仍为空或未包含目标文本，直接写入 iframe body，并在其自身 window 上下文派发输入事件
+                if (ueBody) {{
+                    try {{
+                        if (!ueSetOk || !stripHtmlText(ueBody.innerText || ueBody.innerHTML)) {{
+                            ueBody.innerHTML = htmlContent;
                         }}
-                        body.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                        body.dispatchEvent(new Event('keyup', {{ bubbles: true }}));
-                        body.dispatchEvent(new Event('blur', {{ bubbles: true }}));
-                    }}
-                }} catch (e) {{}}
+                        dispatchInWin(ueBody, 'input', 'event');
+                        dispatchInWin(ueBody, 'keyup', 'key');
+                        dispatchInWin(ueBody, 'change', 'event');
+                    }} catch (e) {{}}
+                }}
+                if (ed && typeof ed.fireEvent === 'function') {{
+                    try {{
+                        ed.fireEvent('contentchange');
+                        ed.fireEvent('contentChange');
+                        ed.fireEvent('selectionchange');
+                        ed.fireEvent('keyup');
+                    }} catch (e) {{}}
+                }}
 
                 // 6. 强制同步 UEditor 自身 textarea（过滤 <p><br></p> 空壳）与真实 answer* 表单字段
                 let ueTaSynced = false;
@@ -1606,7 +1705,12 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                         }} else {{
                             ueTA.dispatchEvent(new Event('input', {{ bubbles: true }}));
                             ueTA.dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            ueTA.dispatchEvent(new Event('blur', {{ bubbles: true }}));
+                            try {{
+                                const jq = ctx.win.jQuery || ctx.win.$;
+                                if (typeof jq === 'function') {{
+                                    jq(ueTA).trigger('input').trigger('change');
+                                }}
+                            }} catch (e2) {{}}
                         }}
                         ueTaSynced = stripHtmlText(ueTA.value).length > 0;
                     }} catch (e) {{}}
@@ -1624,6 +1728,40 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                     if (extraAns.length === 1) {{
                         syncRealAnswerField(extraAns[0], plainText, extraAns[0].tagName === 'TEXTAREA');
                     }}
+                }} catch (e) {{}}
+
+                // 7. 将焦点真实移出 iframe 并触发完整 blur/focusout 链（触发学习通整卷预览的 AJAX 保存回调！）
+                try {{ if (ed && typeof ed.sync === 'function') ed.sync(); }} catch (e) {{}}
+                try {{ if (ed && typeof ed.blur === 'function') ed.blur(); }} catch (e) {{}}
+                try {{ if (ueBody && typeof ueBody.blur === 'function') ueBody.blur(); }} catch (e) {{}}
+                try {{ if (ueWin && typeof ueWin.blur === 'function') ueWin.blur(); }} catch (e) {{}}
+                try {{
+                    // 将焦点切到题目容器外层，强制浏览器产生真实的跨 iframe 失焦切换
+                    if (qEl && typeof qEl.focus === 'function') {{
+                        if (!qEl.hasAttribute('tabindex')) qEl.setAttribute('tabindex', '-1');
+                        qEl.focus({{ preventScroll: true }});
+                    }}
+                }} catch (e) {{}}
+                dispatchInWin(ueBody, 'focusout', 'focus');
+                dispatchInWin(ueBody, 'blur', 'focus');
+                dispatchInWin(ueFrame, 'blur', 'focus');
+                try {{ if (ed && typeof ed.fireEvent === 'function') ed.fireEvent('blur'); }} catch (e) {{}}
+                try {{
+                    const jq = ctx.win.jQuery || ctx.win.$;
+                    if (typeof jq === 'function') {{
+                        if (ueBody) jq(ueBody).trigger('input').trigger('keyup').trigger('blur');
+                        if (ueWin) jq(ueWin).trigger('blur');
+                        if (ueTA) jq(ueTA).trigger('blur');
+                    }}
+                }} catch (e) {{}}
+                // 若题目内部自带单题「保存 / 保存答案」按钮，顺带点击以确保落库
+                try {{
+                    const saveBtn = Array.from(qEl.querySelectorAll('a, button, span[onclick], input[type="button"]')).find(b => {{
+                        if (!isVis(b)) return false;
+                        const bt = (b.innerText || b.textContent || b.value || '').trim().replace(/\\s+/g, '');
+                        return bt === '保存' || bt === '保存答案' || bt === '暂存';
+                    }});
+                    if (saveBtn) saveBtn.click();
                 }} catch (e) {{}}
 
                 const finalTA = (realTA && realSynced) ? realTA : (ueTA || realTA);
@@ -1858,11 +1996,13 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 return cand;
             }};
 
-            const SELECTED_CLASS_RE = /(?:^|\\s)(cur|active|selected|checked|on|choose|chosen|select|check_answer|check_answer_dx|check_answer_blue|option_active|hover_li|selected_bg|active_bg|choice_active|is_selected|is-selected|cur_li|answer_active|on_choose|bg_blue)(?:\\s|$)/i;
+            const SELECTED_CLASS_RE = /(?:^|\\s)(cur|active|selected|checked|on|choose|chosen|select|check_answer|check_answer_dx|check_answer_blue|option_active|selected_bg|active_bg|choice_active|is_selected|is-selected|cur_li|answer_active|on_choose|bg_blue)(?:\\s|$)/i;
             const hasSelectedClass = el => !!(el && typeof el.className === 'string' && SELECTED_CLASS_RE.test(el.className));
 
             const isAlreadySelected = cand => {{
                 const host = resolveClickHost(cand);
+                const inp = host.querySelector("input[type='radio'], input[type='checkbox']");
+                if (inp && inp.checked) return true;
                 if (hasSelectedClass(cand) || hasSelectedClass(host)) return true;
                 if (
                     cand.getAttribute('aria-checked') === 'true'
@@ -1871,11 +2011,9 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                     || host.getAttribute('data-selected') === 'true'
                 ) return true;
                 const innerChecked = host.querySelector(
-                    '.cur, .active, .selected, .checked, .choose, .chosen, .check_answer, .check_answer_dx, .check_answer_blue, .option_active, .hover_li, .selected_bg, .active_bg, .choice_active, .num_option.check_answer, .num_option_dx.check_answer_dx'
+                    '.cur, .active, .selected, .checked, .choose, .chosen, .check_answer, .check_answer_dx, .check_answer_blue, .option_active, .selected_bg, .active_bg, .choice_active, .num_option.check_answer, .num_option_dx.check_answer_dx'
                 );
-                if (innerChecked) return true;
-                const inp = host.querySelector("input[type='radio'], input[type='checkbox']");
-                return !!(inp && inp.checked);
+                return !!innerChecked;
             }};
 
             const getCandBadge = cand => {{
@@ -1883,11 +2021,21 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 return host.querySelector(".num_option, .num_option_dx, [data-option], .option_letter, .choice_letter");
             }};
 
-            const getCandLabel = cand => {{
+            // 屏幕上实际显示的选项字母（用于与 AI 答案匹配；乱序考试时绝不能优先读隐藏的 data 属性！）
+            const getCandVisibleLabel = cand => {{
                 const host = resolveClickHost(cand);
                 const badge = getCandBadge(cand);
                 if (badge) {{
-                    const d = (badge.getAttribute('data') || badge.getAttribute('data-option') || '').trim().toUpperCase();
+                    const vis = (badge.innerText || badge.textContent || '').trim().toUpperCase();
+                    if (/^[A-H]$/.test(vis)) return vis;
+                    const visLead = vis.match(/^([A-H])(?:[\\s\\.、．]|$)/);
+                    if (visLead) return visLead[1];
+                }}
+                const hostTxt = (host.innerText || '').trim();
+                const lead = hostTxt.match(/^([A-H])(?:[\\s\\.、．\\n]|$)/i);
+                if (lead) return lead[1].toUpperCase();
+                if (badge) {{
+                    const d = (badge.getAttribute('data-option') || badge.getAttribute('data') || '').trim().toUpperCase();
                     if (/^[A-H]$/.test(d)) return d;
                     const t = (badge.innerText || '').trim().toUpperCase();
                     if (t) return t;
@@ -1896,16 +2044,30 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 if (/^[A-H]$/.test(hostData) || hostData === 'TRUE' || hostData === 'FALSE') return hostData;
                 const inp = host.querySelector("input[type='radio'], input[type='checkbox']");
                 if (inp && inp.value) return inp.value.trim().toUpperCase();
-                return ((host.innerText || '').trim().split(/[\\s\\.、\\n]/)[0] || '').toUpperCase();
+                return (hostTxt.split(/[\\s\\.、\\n]/)[0] || '').toUpperCase();
             }};
 
+            // 学习通表单提交使用的底层选项值（乱序考试中 span.num_option 的 data 属性即原始提交值）
             const getCanonicalOptionToken = (cand, rawOpt) => {{
                 const opt = String(rawOpt || '').trim();
                 const upper = opt.toUpperCase();
-                if (/^[A-H]$/.test(upper)) return upper;
                 if (['对', '正确', '√', 'T', 'TRUE', 'RIGHT', 'YES'].includes(upper) || ['对', '正确', '√'].includes(opt)) return 'true';
                 if (['错', '错误', '×', 'F', 'FALSE', 'WRONG', 'NO'].includes(upper) || ['错', '错误', '×'].includes(opt)) return 'false';
-                const lbl = getCandLabel(cand);
+                const host = resolveClickHost(cand);
+                const badge = getCandBadge(cand);
+                if (badge) {{
+                    const d = (badge.getAttribute('data') || badge.getAttribute('data-option') || '').trim().toUpperCase();
+                    if (/^[A-H]$/.test(d)) return d;
+                }}
+                const hostData = (host.getAttribute('data-option') || host.getAttribute('val') || '').trim().toUpperCase();
+                if (/^[A-H]$/.test(hostData)) return hostData;
+                const inp = host.querySelector("input[type='radio'], input[type='checkbox']");
+                if (inp && inp.value) {{
+                    const iv = inp.value.trim().toUpperCase();
+                    if (/^[A-H]$/.test(iv)) return iv;
+                }}
+                if (/^[A-H]$/.test(upper)) return upper;
+                const lbl = getCandVisibleLabel(cand);
                 if (/^[A-H]$/.test(lbl)) return lbl;
                 return opt;
             }};
@@ -1914,16 +2076,13 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 const host = resolveClickHost(cand);
                 const badge = getCandBadge(cand);
                 const inp = host.querySelector("input[type='radio'], input[type='checkbox']");
-                let hostBg = '';
                 let badgeBg = '';
-                try {{ hostBg = ctx.win.getComputedStyle(host).backgroundColor || ''; }} catch (e) {{}}
                 try {{ if (badge) badgeBg = ctx.win.getComputedStyle(badge).backgroundColor || ''; }} catch (e) {{}}
                 return {{
                     hostCls: String(host.className || ''),
                     candCls: String(cand.className || ''),
                     badgeCls: badge ? String(badge.className || '') : '',
                     aria: String(host.getAttribute('aria-checked') || cand.getAttribute('aria-checked') || ''),
-                    hostBg: hostBg,
                     badgeBg: badgeBg,
                     checked: !!(inp && inp.checked)
                 }};
@@ -1943,12 +2102,11 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 }});
             }};
 
-            const didVisualChange = (before, after) => (
+            const didSelectionStateChange = (before, after) => (
                 before.hostCls !== after.hostCls
                 || before.candCls !== after.candCls
                 || before.badgeCls !== after.badgeCls
                 || before.aria !== after.aria
-                || before.hostBg !== after.hostBg
                 || before.badgeBg !== after.badgeBg
                 || before.checked !== after.checked
             );
@@ -1977,6 +2135,7 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
 
             const selectOrToggleCandidate = (cand, wantSelected, canonicalToken) => {{
                 const host = resolveClickHost(cand);
+                const nativeInp = host.querySelector("input[type='radio'], input[type='checkbox']");
                 try {{ host.scrollIntoView({{ block: 'center', behavior: 'instant' }}); }} catch (e) {{}}
                 const beforeVis = captureCandVisual(cand);
                 const beforeAns = captureAnswerFieldValues();
@@ -1985,27 +2144,38 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                     const nowVis = captureCandVisual(cand);
                     const nowAns = captureAnswerFieldValues();
                     const ansChanged = nowAns.some((v, i) => v !== beforeAns[i]);
-                    const visChanged = didVisualChange(beforeVis, nowVis);
+                    const stateChanged = didSelectionStateChange(beforeVis, nowVis);
                     if (wantSelected) {{
+                        if (nativeInp) {{
+                            if (nativeInp.checked) return true;
+                            if (canonicalToken && answerFieldsContainToken(canonicalToken) && isAlreadySelected(cand)) return true;
+                            return false;
+                        }}
                         if (isAlreadySelected(cand)) return true;
                         if (canonicalToken && answerFieldsContainToken(canonicalToken)) return true;
-                        if (ansChanged || visChanged) return true;
+                        if (ansChanged || stateChanged) return true;
                         return false;
                     }} else {{
-                        if (!isAlreadySelected(cand)) return true;
-                        if (ansChanged || visChanged) return true;
+                        if (nativeInp && nativeInp.checked) return false;
+                        if (!isAlreadySelected(cand) && (!canonicalToken || !realAnswerFields.length || !answerFieldsContainToken(canonicalToken))) return true;
+                        if (ansChanged || stateChanged) return !isAlreadySelected(cand);
                         return false;
                     }}
                 }};
 
-                // 第 1 步：直接点击规范交互宿主（触发原生 onclick / jQuery click），生效即刻停止，杜绝二次点击反选！
+                // 第 1 步：若存在可见原生 radio/checkbox 且外层无自定义 onclick，优先点击真实 input；否则点击规范交互宿主
+                if (nativeInp && !host.hasAttribute('onclick') && !host.classList.contains('answerBg')) {{
+                    try {{ nativeInp.click(); }} catch (e) {{}}
+                    if (checkReached()) return {{ ok: true, method: 'input.click' }};
+                }}
+
                 try {{ host.click(); }} catch (e) {{}}
                 if (checkReached()) return {{ ok: true, method: 'host.click' }};
 
-                // 第 2 步：若宿主点击毫无反应，再尝试点击内层交互元素（badge / radio / label / [onclick]）
+                // 第 2 步：若宿主点击毫无反应，再尝试点击内层交互元素（优先 input / badge / a / [onclick]，最后才用 label 防冒泡反选）
                 const inner = (cand !== host)
                     ? cand
-                    : host.querySelector("input[type='radio'], input[type='checkbox'], .num_option, .num_option_dx, label, a, [onclick]");
+                    : host.querySelector("input[type='radio'], input[type='checkbox'], .num_option, .num_option_dx, a, [onclick], label");
                 if (inner && inner !== host) {{
                     try {{ inner.click(); }} catch (e) {{}}
                     if (checkReached()) return {{ ok: true, method: 'inner.click' }};
@@ -2037,11 +2207,10 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
 
                 // 第 6 步：直接驱动原生 radio/checkbox
                 try {{
-                    const inp = host.querySelector("input[type='radio'], input[type='checkbox']");
-                    if (inp) {{
-                        inp.checked = !!wantSelected;
-                        inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
-                        inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                    if (nativeInp) {{
+                        nativeInp.checked = !!wantSelected;
+                        nativeInp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                        nativeInp.dispatchEvent(new Event('change', {{ bubbles: true }}));
                         if (checkReached()) return {{ ok: true, method: 'input.checked' }};
                     }}
                 }} catch (e) {{}}
@@ -2068,12 +2237,18 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 for (let cand of candidates) {{
                     let matched = false;
                     let badge = getCandBadge(cand);
-                    let badgeText = badge ? (badge.getAttribute('data') || badge.getAttribute('data-option') || badge.innerText || '').trim().toUpperCase() : '';
+                    let visibleBadgeText = badge ? (badge.innerText || badge.textContent || '').trim().toUpperCase() : '';
+                    let visLeadMatch = visibleBadgeText.match(/^([A-H])(?:[\\s\\.、．]|$)/);
+                    let visibleLetter = visLeadMatch ? visLeadMatch[1] : '';
+                    let fallbackBadgeText = badge ? (badge.getAttribute('data-option') || badge.getAttribute('data') || '').trim().toUpperCase() : '';
                     let inp = cand.querySelector("input[type='radio'], input[type='checkbox']");
                     let inpVal = (inp && inp.value ? inp.value.trim().toUpperCase() : '');
 
-                    if (isSingleLetter && badge && badgeText) {{
-                        matched = (badgeText === upper);
+                    if (isSingleLetter && visibleLetter) {{
+                        // 优先按屏幕实际显示的字母匹配（彻底解决学习通开启「选项乱序」时 data 与显示字母不一致导致的错位）
+                        matched = (visibleLetter === upper);
+                    }} else if (isSingleLetter && badge && !visibleBadgeText && fallbackBadgeText) {{
+                        matched = (fallbackBadgeText === upper);
                     }} else if (isTrue && (cand.querySelector('.ri, .icon-duigou') || inpVal === 'TRUE' || (cand.getAttribute('val') || '').toLowerCase() === 'true')) {{
                         matched = true;
                     }} else if (isFalse && (cand.querySelector('.wr, .icon-cuowu') || inpVal === 'FALSE' || (cand.getAttribute('val') || '').toLowerCase() === 'false')) {{
@@ -2086,7 +2261,7 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                         }} else if (!matched && isFalse) {{
                             matched = /(?:^|[\\s\\.、])(错|错误|×)(?:$|[\\s\\.、])/.test(txt);
                         }}
-                        if (!matched && !badgeText && inpVal && inpVal === upper) {{
+                        if (!matched && !visibleLetter && !fallbackBadgeText && inpVal && inpVal === upper) {{
                             matched = true;
                         }}
                     }}
@@ -2116,8 +2291,8 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
             if (isMulti) {{
                 for (let cand of candidates) {{
                     if (!targetCands.includes(cand) && isAlreadySelected(cand)) {{
-                        selectOrToggleCandidate(cand, false, '');
-                        unchecked.push(getCandLabel(cand) || '?');
+                        selectOrToggleCandidate(cand, false, getCanonicalOptionToken(cand, ''));
+                        unchecked.push(getCandVisibleLabel(cand) || '?');
                     }}
                 }}
             }}
@@ -2140,7 +2315,7 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                 }}
             }});
 
-            // 强表单兜底与最终同步确认：若学习通页面存在真实 answer<qid> 隐藏域但点击后仍为空，强制写入并加选中态，防止翻页/提交丢答案
+            // 强表单兜底与最终同步确认：若学习通页面存在真实 answer<qid> 隐藏域但点击后仍为空，强制写入并同步原生 input 与选中态
             let formSyncedVal = '';
             if (realAnswerFields.length === 1) {{
                 const ansField = realAnswerFields[0];
@@ -2148,12 +2323,20 @@ def build_fill_single_answer_js(q_id: str, opts_list: list[str], card_index: int
                     ? targetTokens.filter(Boolean).sort().join('')
                     : (targetTokens[0] || '');
                 const curVal = String(ansField.value || '').trim();
-                if (expectedVal && !curVal) {{
+                if (expectedVal && (!curVal || (!isMulti && curVal.toUpperCase() !== expectedVal.toUpperCase()))) {{
                     if (syncRealAnswerField(ansField, expectedVal, false)) {{
-                        // 补齐视觉选中态（兼容未触发原生 JS 的极端场景）
+                        // 补齐原生 radio/checkbox 状态与视觉选中态（兼容未触发原生 JS 的极端场景）
                         targetCands.forEach(c => {{
                             const h = resolveClickHost(c);
                             const b = getCandBadge(c);
+                            const inp = h.querySelector("input[type='radio'], input[type='checkbox']");
+                            if (inp && !inp.checked) {{
+                                inp.checked = true;
+                                try {{
+                                    inp.dispatchEvent(new Event('input', {{ bubbles: true }}));
+                                    inp.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                                }} catch (e) {{}}
+                            }}
                             if (b && !b.classList.contains('check_answer') && !b.classList.contains('check_answer_dx')) {{
                                 b.classList.add(isMulti ? 'check_answer_dx' : 'check_answer');
                             }}
@@ -3813,105 +3996,185 @@ def build_collapse_answer_sheet_js() -> str:
                     if (cands.length > 0) panel = cands[0];
                 }
 
-                if (!panel) continue;
-                const pRect = panel.getBoundingClientRect();
+                if (panel) {
+                    const pRect = panel.getBoundingClientRect();
 
-                // 2. 优先查找并点击学习通原生的“收起答题卡（>）”按钮
-                const toggleSelectors = [
-                    '.fanyaMarking_right .arrow',
-                    '.fanyaMarking_right .switchBtn',
-                    '.fanyaMarking_right .packUp',
-                    '.fanyaMarking_right .shrinkBtn',
-                    '.marking_right .arrow',
-                    '.right_arrow',
-                    '.packUp',
-                    '.shrinkBtn',
-                    '.switchBtn',
-                    '.toggleCard',
-                    '.closeCard',
-                    '[class*="packUp"]',
-                    '[class*="shrink"]',
-                    '[class*="collapse"]',
-                    '[class*="arrowRight"]',
-                    '[class*="arrow-right"]',
-                    '[title*="收起"]'
-                ];
-                let toggleBtn = null;
-                for (const sel of toggleSelectors) {
-                    const nodes = Array.from(d.querySelectorAll(sel));
-                    for (const btn of nodes) {
-                        if (!isVis(btn, w)) continue;
-                        const br = btn.getBoundingClientRect();
-                        if (br.width <= 60 && br.height <= 90 && Math.abs(br.left - pRect.left) <= 70) {
-                            toggleBtn = btn;
-                            break;
+                    // 2. 优先查找并点击学习通原生的“收起答题卡（>）”按钮
+                    const toggleSelectors = [
+                        '.fanyaMarking_right .arrow',
+                        '.fanyaMarking_right .switchBtn',
+                        '.fanyaMarking_right .packUp',
+                        '.fanyaMarking_right .shrinkBtn',
+                        '.marking_right .arrow',
+                        '.right_arrow',
+                        '.packUp',
+                        '.shrinkBtn',
+                        '.switchBtn',
+                        '.toggleCard',
+                        '.closeCard',
+                        '[class*="packUp"]',
+                        '[class*="shrink"]',
+                        '[class*="collapse"]',
+                        '[class*="arrowRight"]',
+                        '[class*="arrow-right"]',
+                        '[title*="收起"]'
+                    ];
+                    let toggleBtn = null;
+                    for (const sel of toggleSelectors) {
+                        const nodes = Array.from(d.querySelectorAll(sel));
+                        for (const btn of nodes) {
+                            if (!isVis(btn, w)) continue;
+                            const br = btn.getBoundingClientRect();
+                            if (br.width <= 60 && br.height <= 90 && Math.abs(br.left - pRect.left) <= 70) {
+                                toggleBtn = btn;
+                                break;
+                            }
+                        }
+                        if (toggleBtn) break;
+                    }
+
+                    // 几何位置兜底：查找紧贴答题卡左边缘（pRect.left ± 45px）的小型可点击“>”箭头按钮
+                    if (!toggleBtn) {
+                        const smallEls = Array.from(d.querySelectorAll('a, button, div, span, i')).filter(el => {
+                            if (!isVis(el, w) || el === panel) return false;
+                            const r = el.getBoundingClientRect();
+                            if (r.width < 12 || r.width > 54 || r.height < 16 || r.height > 88) return false;
+                            if (Math.abs(r.right - pRect.left) > 40 && Math.abs(r.left - pRect.left) > 40) return false;
+                            const txt = (el.innerText || '').trim();
+                            const cls = (el.className || '').toString().toLowerCase();
+                            const hasArrow = txt === '>' || txt === '›' || txt === '»'
+                                || cls.includes('arrow') || cls.includes('right') || cls.includes('toggle')
+                                || cls.includes('switch') || cls.includes('fold') || cls.includes('open')
+                                || cls.includes('close') || !!el.querySelector('i, svg, img');
+                            const st = w.getComputedStyle(el);
+                            return hasArrow && (st.cursor === 'pointer' || el.tagName === 'A' || el.tagName === 'BUTTON' || el.onclick || el.getAttribute('onclick'));
+                        });
+                        if (smallEls.length > 0) {
+                            smallEls.sort((a, b) => Math.abs(a.getBoundingClientRect().right - pRect.left) - Math.abs(b.getBoundingClientRect().right - pRect.left));
+                            toggleBtn = smallEls[0];
                         }
                     }
-                    if (toggleBtn) break;
-                }
 
-                // 几何位置兜底：查找紧贴答题卡左边缘（pRect.left ± 45px）的小型可点击“>”箭头按钮
-                if (!toggleBtn) {
-                    const smallEls = Array.from(d.querySelectorAll('a, button, div, span, i')).filter(el => {
-                        if (!isVis(el, w) || el === panel) return false;
-                        const r = el.getBoundingClientRect();
-                        if (r.width < 12 || r.width > 54 || r.height < 16 || r.height > 88) return false;
-                        if (Math.abs(r.right - pRect.left) > 40 && Math.abs(r.left - pRect.left) > 40) return false;
-                        const txt = (el.innerText || '').trim();
-                        const cls = (el.className || '').toString().toLowerCase();
-                        const hasArrow = txt === '>' || txt === '›' || txt === '»'
-                            || cls.includes('arrow') || cls.includes('right') || cls.includes('toggle')
-                            || cls.includes('switch') || cls.includes('fold') || cls.includes('open')
-                            || cls.includes('close') || !!el.querySelector('i, svg, img');
-                        const st = w.getComputedStyle(el);
-                        return hasArrow && (st.cursor === 'pointer' || el.tagName === 'A' || el.tagName === 'BUTTON' || el.onclick || el.getAttribute('onclick'));
-                    });
-                    if (smallEls.length > 0) {
-                        smallEls.sort((a, b) => Math.abs(a.getBoundingClientRect().right - pRect.left) - Math.abs(b.getBoundingClientRect().right - pRect.left));
-                        toggleBtn = smallEls[0];
-                    }
-                }
-
-                if (toggleBtn) {
-                    try {
-                        toggleBtn.click();
-                        toggleBtn.setAttribute('data-neo-native-collapsed', '1');
-                        collapsedAny = true;
-                        method = 'native_click';
-                    } catch (e) {}
-                }
-
-                // 3. 检查点击后答题卡是否仍处于展开且遮挡题目的状态；若是，则用无损样式将其隐藏并拓宽左侧答题区
-                const afterRect = panel.getBoundingClientRect();
-                const stillExpanded = isVis(panel, w) && afterRect.width >= 100 && afterRect.left < vw - 40;
-                if (stillExpanded) {
-                    if (toggleBtn) toggleBtn.removeAttribute('data-neo-native-collapsed');
-                    panel.setAttribute('data-neo-sheet-collapsed', '1');
-                    panel.style.setProperty('display', 'none', 'important');
-                    if (toggleBtn && toggleBtn !== panel) {
+                    if (toggleBtn) {
                         try {
-                            toggleBtn.setAttribute('data-neo-toggle-hidden', '1');
-                            toggleBtn.style.setProperty('display', 'none', 'important');
+                            toggleBtn.click();
+                            toggleBtn.setAttribute('data-neo-native-collapsed', '1');
+                            collapsedAny = true;
+                            method = 'native_click';
                         } catch (e) {}
                     }
-                    // 同步释放左侧题目容器的右侧留白/宽度限制，让长公式与选项完整显示
-                    const leftContainers = d.querySelectorAll('.fanyaMarking_left, .marking_left, .mark_table, .exam_main, .left_side, .questionLi');
-                    leftContainers.forEach(lc => {
+
+                    // 3. 检查点击后答题卡是否仍处于展开且遮挡题目的状态；若是，则用无损样式将其隐藏并拓宽左侧答题区
+                    const afterRect = panel.getBoundingClientRect();
+                    const stillExpanded = isVis(panel, w) && afterRect.width >= 100 && afterRect.left < vw - 40;
+                    if (stillExpanded) {
+                        if (toggleBtn) toggleBtn.removeAttribute('data-neo-native-collapsed');
+                        panel.setAttribute('data-neo-sheet-collapsed', '1');
+                        panel.style.setProperty('display', 'none', 'important');
+                        if (toggleBtn && toggleBtn !== panel) {
+                            try {
+                                toggleBtn.setAttribute('data-neo-toggle-hidden', '1');
+                                toggleBtn.style.setProperty('display', 'none', 'important');
+                            } catch (e) {}
+                        }
+                        // 同步释放左侧题目容器的右侧留白/宽度限制，让长公式与选项完整显示
+                        const leftContainers = d.querySelectorAll('.fanyaMarking_left, .marking_left, .mark_table, .exam_main, .left_side, .questionLi');
+                        leftContainers.forEach(lc => {
+                            try {
+                                const st = w.getComputedStyle(lc);
+                                let touched = false;
+                                if (parseFloat(st.marginRight) > 80) { lc.style.setProperty('margin-right', '16px', 'important'); touched = true; }
+                                if (parseFloat(st.paddingRight) > 80) { lc.style.setProperty('padding-right', '16px', 'important'); touched = true; }
+                                if (lc.classList.contains('fanyaMarking_left') || lc.classList.contains('marking_left')) {
+                                    lc.style.setProperty('width', 'calc(100% - 24px)', 'important');
+                                    lc.style.setProperty('max-width', '100%', 'important');
+                                    touched = true;
+                                }
+                                if (touched) lc.setAttribute('data-neo-left-expanded', '1');
+                            } catch (e) {}
+                        });
+                        collapsedAny = true;
+                        method = method ? (method + '+css') : 'css_hide';
+                    }
+                }
+
+                // 4. 收起左侧独立的计时/考试信息侧边栏（防止窄屏笔记本上挤压或遮挡题目与选项，绝不误伤题目容器）
+                const containsQuestion = el => !!(
+                    el.querySelector('.questionLi, .TiMu, .singleQuesId, .answerBg, .stem_answer, .mark_table')
+                    || el.closest('.questionLi, .TiMu')
+                );
+                const leftSideSelectors = [
+                    '.fanyaMarking_left_box',
+                    '.exam_left',
+                    '.left_side',
+                    '.time_box',
+                    '.timeWrap',
+                    '.examTime',
+                    '.countDown',
+                    '.countdown',
+                    '.leftCard',
+                    '.left_card',
+                    '#leftCard',
+                    '.marking_left_side',
+                    '.examLeft',
+                    '.side_left',
+                    '.exam_info',
+                    '.leftMenu',
+                    '.left_nav',
+                    '.topicNumber_left'
+                ];
+                let leftPanel = null;
+                for (const sel of leftSideSelectors) {
+                    const cand = d.querySelector(sel);
+                    if (!cand || cand === panel || !isVis(cand, w) || containsQuestion(cand)) continue;
+                    const r = cand.getBoundingClientRect();
+                    if (r.width >= 80 && r.width <= vw * 0.48 && r.left <= vw * 0.25 && r.height >= 70) {
+                        leftPanel = cand;
+                        break;
+                    }
+                }
+                if (!leftPanel) {
+                    const leftCands = Array.from(d.querySelectorAll('div, aside, section')).filter(el => {
+                        if (!isVis(el, w) || el === panel || containsQuestion(el)) return false;
+                        const r = el.getBoundingClientRect();
+                        if (r.width < 90 || r.width > vw * 0.45 || r.height < 90) return false;
+                        if (r.left > vw * 0.20 || r.right > vw * 0.55) return false;
+                        const t = (el.innerText || '');
+                        return t.includes('剩余时间')
+                            || t.includes('考试时间')
+                            || t.includes('倒计时')
+                            || t.includes('已用时间')
+                            || (t.includes('答题卡') && el.querySelectorAll('a, li, span').length >= 3)
+                            || (/\d{1,2}\s*:\s*\d{2}\s*:\s*\d{2}/.test(t) && r.height >= 120);
+                    });
+                    // 选包含该特征的最外层侧边栏（宽度不超过半屏且不含题目），避免只藏掉内部文字留白框
+                    leftCands.sort((a, b) => {
+                        const ra = a.getBoundingClientRect();
+                        const rb = b.getBoundingClientRect();
+                        return (rb.width * rb.height) - (ra.width * ra.height);
+                    });
+                    if (leftCands.length > 0) leftPanel = leftCands[0];
+                }
+                if (leftPanel) {
+                    leftPanel.setAttribute('data-neo-sheet-collapsed', '1');
+                    leftPanel.style.setProperty('display', 'none', 'important');
+                    const mainContainers = d.querySelectorAll('.fanyaMarking_left, .marking_left, .mark_table, .exam_main, .right_main, .main_content, .question_wrap, .exam_content, .padBom50');
+                    mainContainers.forEach(mc => {
                         try {
-                            const st = w.getComputedStyle(lc);
+                            const st = w.getComputedStyle(mc);
                             let touched = false;
-                            if (parseFloat(st.marginRight) > 80) { lc.style.setProperty('margin-right', '16px', 'important'); touched = true; }
-                            if (parseFloat(st.paddingRight) > 80) { lc.style.setProperty('padding-right', '16px', 'important'); touched = true; }
-                            if (lc.classList.contains('fanyaMarking_left') || lc.classList.contains('marking_left')) {
-                                lc.style.setProperty('width', 'calc(100% - 24px)', 'important');
-                                lc.style.setProperty('max-width', '100%', 'important');
+                            if (parseFloat(st.marginLeft) > 80) { mc.style.setProperty('margin-left', '16px', 'important'); touched = true; }
+                            if (parseFloat(st.paddingLeft) > 80) { mc.style.setProperty('padding-left', '16px', 'important'); touched = true; }
+                            if (mc.classList.contains('fanyaMarking_left') || mc.classList.contains('marking_left') || mc.classList.contains('mark_table')) {
+                                mc.style.setProperty('width', 'calc(100% - 24px)', 'important');
+                                mc.style.setProperty('max-width', '100%', 'important');
                                 touched = true;
                             }
-                            if (touched) lc.setAttribute('data-neo-left-expanded', '1');
+                            if (touched) mc.setAttribute('data-neo-left-expanded', '1');
                         } catch (e) {}
                     });
                     collapsedAny = true;
-                    method = method ? (method + '+css') : 'css_hide';
+                    method = method ? (method + '+left_hide') : 'left_hide';
                 }
             }
 
@@ -3978,6 +4241,8 @@ def build_restore_answer_sheet_js() -> str:
                 }
                 const expandedLeft = Array.from(d.querySelectorAll('[data-neo-left-expanded="1"]'));
                 for (const lc of expandedLeft) {
+                    lc.style.removeProperty('margin-left');
+                    lc.style.removeProperty('padding-left');
                     lc.style.removeProperty('margin-right');
                     lc.style.removeProperty('padding-right');
                     lc.style.removeProperty('width');
@@ -4270,12 +4535,17 @@ def build_exam_submit_js() -> str:
                 } catch (e) {}
             }
 
-            // 同步所有可能存在的 UEditor 实例到隐藏表单
+            // 同步所有可能存在的 UEditor 实例到隐藏表单并触发失焦保存
             for (const w of wins) {
                 try {
                     if (w.UE && w.UE.instants) {
                         Object.values(w.UE.instants).forEach(ed => {
-                            try { if (ed && typeof ed.sync === 'function') ed.sync(); } catch (e) {}
+                            try {
+                                if (!ed) return;
+                                if (typeof ed.sync === 'function') ed.sync();
+                                if (typeof ed.blur === 'function') ed.blur();
+                                if (typeof ed.fireEvent === 'function') ed.fireEvent('blur');
+                            } catch (e) {}
                         });
                     }
                     try { w.confirm = () => true; } catch (e) {}

@@ -240,8 +240,9 @@ fun FusedLiveConsoleHeader(
             }
         }
 
+        // Notification/Live-Update prompt is shown only once via the first-launch dialog (not in the console header)
         AnimatedVisibility(
-            visible = showLiveUpdatePromoPrompt,
+            visible = false,
             enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = 380f)) + fadeIn(),
             exit = shrinkVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeOut(),
         ) {

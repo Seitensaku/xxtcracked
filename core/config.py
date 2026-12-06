@@ -202,6 +202,7 @@ AI_PROVIDERS = [
     "豆包 API",
     "Kimi API",
     "Claude Code (Claude)",
+    "自定义 API",
 ]
 
 # 每个 AI 模型接口的元数据（单点维护：未来在 AI_PROVIDERS 新增接口时，
@@ -278,6 +279,16 @@ AI_PROVIDER_META: dict[str, dict[str, Any]] = {
         "auth_type": "cli_auth",
         "cli_target": "claude",
     },
+    "自定义 API": {
+        "id": "custom",
+        "badge": "OpenAI 兼容",
+        "tagline": "自定义 OpenAI 兼容接口（Base URL / API Key / 模型名），适配中转站、OpenRouter、Ollama 等",
+        "auth_type": "api_key",
+        "key_field": "custom_api_key",
+        "key_label": "API Key",
+        "key_placeholder": "sk-...",
+        "model_field": "custom_model",
+    },
 }
 
 AI_PROVIDER_ALIASES = {
@@ -343,10 +354,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "kimi_api_key": "",
     "kimi_model": "kimi-k2.5",
     "kimi_reasoning_effort": "medium",
+    # 自定义 OpenAI 兼容 API（OpenAI-Compatible 开源规范）
+    "custom_base_url": "",
+    "custom_api_key": "",
+    "custom_model": "",
+    "custom_reasoning_effort": "none",
+    "custom_vision": True,
     # 账号授权型 CLI 调用接口（不内置二进制，支持手动切换系统已安装/软件内置/自定义路径）
     "agy_source": "auto",
     "agy_path": "agy",
-    "agy_model": AGY_PRESET_MODELS[0][0],
+    "agy_model": "",
     "agy_effort": "high",
     "claude_source": "auto",
     "claude_path": "claude",
@@ -419,26 +436,8 @@ def pick_random_agy_gemini_model(
 
 
 def rotate_agy_gemini_model_after_call(current_config: dict[str, Any]) -> dict[str, Any]:
-    """After an Antigravity call completes, randomly pick the next Gemini model and broadcast to UI."""
-    prev_model = str(current_config.get("agy_model") or "").strip()
-    pref_effort = str(current_config.get("agy_effort") or "").strip().lower()
-    next_model, next_effort = pick_random_agy_gemini_model(
-        exclude_model=prev_model,
-        preferred_effort=pref_effort,
-    )
-    current_config["agy_model"] = next_model
-    current_config["agy_effort"] = next_effort
-    try:
-        latest = load_config()
-        latest["agy_model"] = next_model
-        latest["agy_effort"] = next_effort
-        saved = save_config(latest)
-        event_bus.emit_log(f"[Antigravity] 调用完成，已随机切换下一次 Gemini 模型 -> {next_model}")
-        event_bus.publish("config_updated", saved)
-        return saved
-    except Exception as e:
-        log.warning(f"随机切换 Antigravity Gemini 模型保存失败: {e}")
-        return current_config
+    """Kept for backward compatibility; Gemini model is only randomized once on first setup, never rotated after calls."""
+    return current_config
 
 
 def split_agy_model_id(model_id: str, label: str = "") -> tuple[str, str, str]:
@@ -605,10 +604,11 @@ def load_config() -> dict[str, Any]:
                         merged["browser_muted"] = True
                         merged["browser_muted_default_migrated"] = True
                         migrated_mute = True
+                    needs_persist_agy = not str(cfg.get("agy_model") or "").strip()
                     merged["auto_login"] = True
                     merged["ai_provider"] = _normalize_ai_provider(merged.get("ai_provider"))
                     normalized = _normalize_appearance_config(_normalize_ai_defaults(_normalize_accounts_config(merged)))
-                    if migrated_mute:
+                    if migrated_mute or needs_persist_agy:
                         try:
                             CONFIG_FILE.write_text(
                                 json.dumps(normalized, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -618,7 +618,14 @@ def load_config() -> dict[str, Any]:
                     return normalized
             except Exception as e:
                 log.warning(f"读取 config.json 失败，已使用默认配置: {e}")
-        return _normalize_ai_defaults(_normalize_accounts_config(DEFAULT_CONFIG.copy()))
+        normalized_default = _normalize_ai_defaults(_normalize_accounts_config(DEFAULT_CONFIG.copy()))
+        try:
+            CONFIG_FILE.write_text(
+                json.dumps(normalized_default, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+        except Exception:
+            pass
+        return normalized_default
 
 
 def save_config(cfg: dict[str, Any]) -> dict[str, Any]:

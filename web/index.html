@@ -273,6 +273,33 @@
 
         <div class="section-divider">外观与主题</div>
 
+        <!-- Android 专属主题风格折叠卡片（Windows 端隐藏，Android 端由原生注入器显示并隐藏下方两个 Windows 卡片） -->
+        <div class="card ai-card collapsed" data-ai-card="android-theme" id="androidThemeCard" style="display:none">
+          <button type="button" class="ai-card-header" data-ai-toggle="android-theme" aria-expanded="false" aria-controls="androidThemeCardBody">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">界面风格</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryAndroidTheme">Material Design</span>
+              <span class="ai-chevron" aria-hidden="true">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse" id="androidThemeCardBody"><div class="ai-card-body">
+            <div class="material-switch" role="group" aria-label="安卓界面风格" style="grid-template-columns: repeat(3, 1fr);">
+              <button type="button" class="material-option" data-android-style="material" aria-pressed="true">
+                <strong>Material Design</strong><span>原生动态色彩</span>
+              </button>
+              <button type="button" class="material-option" data-android-style="miuix" aria-pressed="false">
+                <strong>Miuix</strong><span>HyperOS 极简</span>
+              </button>
+              <button type="button" class="material-option" data-android-style="oled" aria-pressed="false">
+                <strong>OLED</strong><span>纯黑省电护眼</span>
+              </button>
+            </div>
+            <p class="wp-hint" id="androidThemeHint">切换后立即生效并自动保存；无系统取色时自动使用 Android 默认色。</p>
+          </div></div>
+        </div>
+
         <div class="card ai-card collapsed" id="appearanceCard">
           <button type="button" class="ai-card-header" data-ai-toggle="appearance" aria-expanded="false" aria-controls="appearanceCardBody">
             <div class="ai-card-title-wrap">
@@ -708,6 +735,49 @@
               <button class="btn btn-sm" data-cli-check="claude">检测状态</button>
               <button class="btn btn-sm" data-cli-install="claude" id="btnInstallClaude">按需下载</button>
               <button class="btn btn-sm" data-cli-uninstall="claude" id="btnUninstallClaude">卸载内置</button>
+            </div>
+          </div></div>
+        </div>
+
+        <!-- 9. 自定义 OpenAI 兼容 API 折叠卡片 -->
+        <div class="card ai-card collapsed" data-ai-card="custom" id="aiCardCustom">
+          <button type="button" class="ai-card-header" data-ai-toggle="custom">
+            <div class="ai-card-title-wrap">
+              <span class="ai-card-title">自定义 API（OpenAI 兼容）</span>
+            </div>
+            <div class="ai-card-right">
+              <span class="ai-card-summary" id="summaryCustom">未配置</span>
+              <span class="ai-chevron">▸</span>
+            </div>
+          </button>
+          <div class="ai-card-collapse"><div class="ai-card-body">
+            <div class="form-row">
+              <label for="cfgCustomBaseUrl">API 地址</label>
+              <input id="cfgCustomBaseUrl" class="input" type="text" placeholder="https://api.openai.com/v1" autocomplete="off" />
+            </div>
+            <div class="form-row">
+              <label for="cfgCustomKey">API Key</label>
+              <input id="cfgCustomKey" class="input" type="text" placeholder="sk-...（Bearer 鉴权）" autocomplete="off" />
+            </div>
+            <div class="form-row">
+              <label for="cfgCustomModel">模型名称</label>
+              <div class="inline-row flex-1">
+                <input id="cfgCustomModel" class="input flex-1" type="text" list="customModelDatalist" placeholder="输入模型 ID 或点刷新" autocomplete="off" />
+                <datalist id="customModelDatalist"></datalist>
+                <button type="button" id="btnRefreshCustom" class="btn btn-sm">刷新</button>
+              </div>
+            </div>
+            <div class="form-row">
+              <label for="cfgCustomEffort">思考深度</label>
+              <select id="cfgCustomEffort" class="input"></select>
+            </div>
+            <label class="check-row">
+              <input id="cfgCustomVision" type="checkbox" checked />
+              <span>启用多模态识图（发送题目截图，适配字体混淆与公式题）</span>
+            </label>
+            <div id="statusCustom" class="status-text">未配置（遵循 OpenAI 兼容 API 开源规范，支持中转站、OpenRouter、Ollama 等）</div>
+            <div class="inline-row">
+              <button type="button" id="btnCheckCustom" class="btn btn-sm flex-1">检测连接并拉取模型</button>
             </div>
           </div></div>
         </div>

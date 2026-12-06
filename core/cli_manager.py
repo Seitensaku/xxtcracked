@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
-from .config import pick_random_agy_gemini_model, rotate_agy_gemini_model_after_call, split_agy_model_id
+from .config import pick_random_agy_gemini_model, save_config, split_agy_model_id
 from .paths import DATA_DIR, IMG_DIR, TOOLS_DIR, event_bus
 
 CLI_AUTH_CACHE_FILE = DATA_DIR / "cli_auth_cache.json"
@@ -434,6 +434,10 @@ def invoke_cli_prompt(
             if picked_eff:
                 agy_effort = picked_eff
                 config["agy_effort"] = picked_eff
+            try:
+                save_config({"agy_model": agy_model, "agy_effort": agy_effort})
+            except Exception:
+                pass
         cmd = [bin_path, "--disable-slash-commands"]
         if agy_model:
             cmd.extend(["--model", agy_model])
@@ -445,11 +449,7 @@ def invoke_cli_prompt(
         timeout_sec = 240 if eff_for_timeout in ("high", "xhigh", "max") else 180
         # 将工作目录隔离到轻量的截图临时目录，避免 agy 扫描整个项目目录引发多余开销
         IMG_DIR.mkdir(parents=True, exist_ok=True)
-        try:
-            raw = run_cli_hidden(cmd, timeout=timeout_sec, should_stop=should_stop, cwd=str(IMG_DIR))
-        finally:
-            if not (should_stop and should_stop()):
-                rotate_agy_gemini_model_after_call(config)
+        raw = run_cli_hidden(cmd, timeout=timeout_sec, should_stop=should_stop, cwd=str(IMG_DIR))
         try:
             env = json.loads(raw)
             return env.get("response", raw) if isinstance(env, dict) else raw

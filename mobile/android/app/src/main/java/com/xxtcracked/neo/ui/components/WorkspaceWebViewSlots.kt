@@ -249,6 +249,21 @@ private class AndroidLiveUpdateJsBridge(
     }
 }
 
+private class AndroidThemeJsBridge(
+    private val context: Context,
+) {
+    @JavascriptInterface
+    fun getStyle(): String {
+        com.xxtcracked.neo.ui.theme.AndroidThemePreferences.ensureLoaded(context)
+        return com.xxtcracked.neo.ui.theme.AndroidThemePreferences.style.value.key
+    }
+
+    @JavascriptInterface
+    fun setStyle(style: String) {
+        com.xxtcracked.neo.ui.theme.AndroidThemePreferences.setStyle(context, style)
+    }
+}
+
 private fun serializeCliPluginStates(states: Map<String, CliPluginUiState>): String {
     val root = JSONObject()
     for ((key, st) in states) {
@@ -416,6 +431,10 @@ fun ControlPanelWebViewSlot(
                 addJavascriptInterface(
                     AndroidLiveUpdateJsBridge(ctx.applicationContext),
                     "AndroidLiveUpdateBridge",
+                )
+                addJavascriptInterface(
+                    AndroidThemeJsBridge(ctx.applicationContext),
+                    "AndroidThemeBridge",
                 )
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,

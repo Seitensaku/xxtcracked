@@ -90,6 +90,19 @@ OPENAI_API_SPECS: dict[str, dict[str, Any]] = {
         "thinking_mode": "thinking_obj",
         "presets": KIMI_PRESET_MODELS,
     },
+    "custom": {
+        "provider_name": "自定义 API",
+        "display_name": "自定义 API",
+        "chat_url": "",
+        "models_url": "",
+        "base_url_field": "custom_base_url",
+        "key_field": "custom_api_key",
+        "model_field": "custom_model",
+        "effort_field": "custom_reasoning_effort",
+        "default_model": "",
+        "thinking_mode": "openai_compat",
+        "presets": [],
+    },
 }
 
 PROVIDER_TO_API_TARGET: dict[str, str] = {
@@ -104,7 +117,31 @@ PROVIDER_TO_API_TARGET: dict[str, str] = {
     "Doubao API": "doubao",
     "Kimi API": "kimi",
     "Moonshot API": "kimi",
+    "自定义 API": "custom",
+    "Custom API": "custom",
 }
+
+
+def _resolve_openai_api_urls(target: str, config: dict[str, Any]) -> tuple[str, str]:
+    """Resolve (chat_url, models_url) for built-in or OpenAI-compatible custom providers."""
+    spec = OPENAI_API_SPECS[target]
+    if target != "custom":
+        return spec["chat_url"], spec["models_url"]
+    raw_base = (config.get("custom_base_url") or "").strip().rstrip("/")
+    if not raw_base:
+        raise ValueError("未配置自定义 API 地址（Base URL），请先填写如 https://api.openai.com/v1")
+    if not re.match(r"^https?://", raw_base, re.IGNORECASE):
+        raw_base = "https://" + raw_base
+    low = raw_base.lower()
+    if low.endswith("/chat/completions"):
+        chat_url = raw_base
+        models_url = raw_base[: -len("/chat/completions")] + "/models"
+        return chat_url, models_url
+    parsed = urllib.parse.urlparse(raw_base)
+    path = (parsed.path or "").rstrip("/")
+    if not path:
+        return f"{raw_base}/v1/chat/completions", f"{raw_base}/v1/models"
+    return f"{raw_base}/chat/completions", f"{raw_base}/models"
 
 _NON_CHAT_MODEL_MARKERS = (
     "embedding",
@@ -312,14 +349,17 @@ def _call_openai_api(
 ) -> str:
     spec = OPENAI_API_SPECS[target]
     disp = spec["display_name"]
-    chat_url = spec["chat_url"]
+    chat_url, _models_url = _resolve_openai_api_urls(target, config)
     api_key = (config.get(spec["key_field"]) or "").strip()
     if not api_key:
         raise ValueError(f"未配置 {disp} Key，请先在【账号与 AI 设置】中填写并保存。")
     model = (config.get(spec["model_field"]) or spec["default_model"]).strip()
+    if not model:
+        raise ValueError(f"未配置 {disp} 模型名称，请先在【账号与 AI 设置】中填写模型 ID。")
     effort = (config.get(spec["effort_field"]) or "").strip().lower()
     thinking_mode = spec["thinking_mode"]
-    has_images = any(q.get("image_b64") or q.get("image") for q in questions)
+    allow_vision = bool(config.get("custom_vision", True)) if target == "custom" else True
+    has_images = allow_vision and any(q.get("image_b64") or q.get("image") for q in questions)
 
     def make_payload(user_content: Any) -> tuple[dict[str, Any], int]:
         payload: dict[str, Any] = {
@@ -356,6 +396,11 @@ def _call_openai_api(
                     payload["reasoning_effort"] = effort
                 is_thinking_on = True
             elif "thinking" in model_low:
+                is_thinking_on = True
+        elif thinking_mode == "openai_compat":
+            # 开源 OpenAI 兼容规范：仅在明确启用思考深度时附带标准 reasoning_effort，关闭时不附带专有字段
+            if effort in ("low", "medium", "high", "max"):
+                payload["reasoning_effort"] = "high" if effort == "max" else effort
                 is_thinking_on = True
         else:
             # zhipu / kimi 等 OpenAI 兼容思考开关
@@ -438,6 +483,8 @@ def _call_deepseek_api(
 
 
 def provider_needs_screenshots(config: dict[str, Any]) -> bool:
+    if (config.get("ai_provider") or "").strip() == "自定义 API":
+        return bool(config.get("custom_vision", True))
     return True
 
 
@@ -449,6 +496,7 @@ PROVIDER_CONCURRENCY_PROFILES: dict[str, dict[str, int]] = {
     "智谱 API": {"default": 1, "max": 1},
     "豆包 API": {"default": 1, "max": 1},
     "Kimi API": {"default": 1, "max": 1},
+    "自定义 API": {"default": 1, "max": 1},
     "Antigravity (Gemini)": {"default": 1, "max": 1},
     "Antigravity (agy)": {"default": 1, "max": 1},
     "Claude Code (Claude)": {"default": 1, "max": 1},
@@ -1125,12 +1173,13 @@ def _fetch_openai_api_models(target: str, config: dict[str, Any], timeout_sec: i
     """
     spec = OPENAI_API_SPECS[target]
     disp = spec["display_name"]
+    chat_url, models_url = _resolve_openai_api_urls(target, config)
     api_key = (config.get(spec["key_field"]) or "").strip()
     if not api_key:
         raise ValueError(f"请先填写 {disp} Key 再刷新模型列表。")
 
     req = urllib.request.Request(
-        spec["models_url"],
+        models_url,
         headers={"Authorization": f"Bearer {api_key}"},
         method="GET",
     )
@@ -1161,7 +1210,7 @@ def _fetch_openai_api_models(target: str, config: dict[str, Any], timeout_sec: i
         "max_tokens": 1,
     }
     try:
-        _post_openai_chat(spec["chat_url"], probe_payload, api_key, timeout_sec)
+        _post_openai_chat(chat_url, probe_payload, api_key, timeout_sec)
         presets = list(spec["presets"])
         if probe_model and probe_model not in presets:
             presets.insert(0, probe_model)

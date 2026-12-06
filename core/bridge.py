@@ -2025,74 +2025,78 @@ class PipelineController:
 
                 if full_frame and len(full_items) > 1:
                     fid_full = None if full_frame.is_main else full_frame.frame_id
-                    event_bus.emit_log(f"已在「{pre_lbl}」中定位 {len(full_items)} 道题，开始顺序回填...")
-                    idx_full = 0
-                    while idx_full < len(all_items):
-                        if self._stop_requested:
-                            event_bus.emit_log("已停止剩余题目回填。", level="warning")
-                            ai_thread.join(timeout=2.0)
-                            return
-                        ok_p, was_paused = self._wait_if_paused()
-                        if not ok_p:
-                            event_bus.emit_log("已停止剩余题目回填。", level="warning")
-                            ai_thread.join(timeout=2.0)
-                            return
-                        if was_paused:
-                            fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=None)
-                            if fr_chk:
-                                fid_full = None if fr_chk.is_main else fr_chk.frame_id
-                        it = all_items[idx_full]
-                        gid = str(it["id"])
-                        if not _wait_for_gid_answer(gid, idx_full):
-                            event_bus.emit_log("已停止剩余题目回填。", level="warning")
-                            ai_thread.join(timeout=2.0)
-                            return
-                        self._emit_task_state(
-                            True,
-                            stage="filling",
-                            stage_label=f"[{mode_label}] 边推边填：正在填第 {gid}/{len(all_items)} 题...",
-                            mode=mode,
-                            started_at=start_wall,
-                        )
-                        opts = answers.get(gid)
-                        if opts is None:
-                            event_bus.emit_log(f"  [跳过] 第 {gid} 题未在 AI 返回中找到答案", level="warning")
-                            idx_full += 1
-                            continue
-                        opts_list = opts if isinstance(opts, list) else [str(opts)]
-                        fill_js = build_fill_single_answer_js(gid, [str(o) for o in opts_list], card_index=None)
-                        try:
-                            raw_msg = self.bridge.eval_js(fill_js, frame_id=fid_full)
-                            msg = parse_js_json(raw_msg)
-                            msg_str = msg if isinstance(msg, str) else str(raw_msg or "")
-                            if msg_str:
-                                if "[同步失败]" in msg_str or "未找到题目" in msg_str or "未匹配到选项" in msg_str:
-                                    if gid not in fill_sync_failed:
-                                        fill_sync_failed.append(gid)
-                                    event_bus.emit_log(f"  [警告] {msg_str}", level="warning")
-                                else:
-                                    if gid in fill_sync_failed:
-                                        fill_sync_failed.remove(gid)
-                                    event_bus.emit_log(f"  [完成] {msg_str}")
-                        except Exception as e:
-                            if gid not in fill_sync_failed:
-                                fill_sync_failed.append(gid)
-                            event_bus.emit_log(f"  [异常] 第 {gid} 题回填失败: {e}", level="warning")
-                        if self._paused:
-                            ok_p, _ = self._wait_if_paused()
+                    self._collapse_answer_sheet(log_once=False)
+                    try:
+                        event_bus.emit_log(f"已在「{pre_lbl}」中定位 {len(full_items)} 道题，开始顺序回填...")
+                        idx_full = 0
+                        while idx_full < len(all_items):
+                            if self._stop_requested:
+                                event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                                ai_thread.join(timeout=2.0)
+                                return
+                            ok_p, was_paused = self._wait_if_paused()
                             if not ok_p:
                                 event_bus.emit_log("已停止剩余题目回填。", level="warning")
                                 ai_thread.join(timeout=2.0)
                                 return
-                            # 恢复后重新作答暂停时的当前题，防止中途被打断或页面变动
-                            continue
-                        if not self._sleep_cancelable(random.uniform(0.25, 0.55)):
-                            ai_thread.join(timeout=2.0)
-                            return
-                        if self._paused:
-                            continue
-                        idx_full += 1
-                    filled_in_full_preview = True
+                            if was_paused:
+                                fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=None)
+                                if fr_chk:
+                                    fid_full = None if fr_chk.is_main else fr_chk.frame_id
+                            it = all_items[idx_full]
+                            gid = str(it["id"])
+                            if not _wait_for_gid_answer(gid, idx_full):
+                                event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                                ai_thread.join(timeout=2.0)
+                                return
+                            self._emit_task_state(
+                                True,
+                                stage="filling",
+                                stage_label=f"[{mode_label}] 边推边填：正在填第 {gid}/{len(all_items)} 题...",
+                                mode=mode,
+                                started_at=start_wall,
+                            )
+                            opts = answers.get(gid)
+                            if opts is None:
+                                event_bus.emit_log(f"  [跳过] 第 {gid} 题未在 AI 返回中找到答案", level="warning")
+                                idx_full += 1
+                                continue
+                            opts_list = opts if isinstance(opts, list) else [str(opts)]
+                            fill_js = build_fill_single_answer_js(gid, [str(o) for o in opts_list], card_index=None)
+                            try:
+                                raw_msg = self.bridge.eval_js(fill_js, frame_id=fid_full)
+                                msg = parse_js_json(raw_msg)
+                                msg_str = msg if isinstance(msg, str) else str(raw_msg or "")
+                                if msg_str:
+                                    if "[同步失败]" in msg_str or "未找到题目" in msg_str or "未匹配到选项" in msg_str:
+                                        if gid not in fill_sync_failed:
+                                            fill_sync_failed.append(gid)
+                                        event_bus.emit_log(f"  [警告] {msg_str}", level="warning")
+                                    else:
+                                        if gid in fill_sync_failed:
+                                            fill_sync_failed.remove(gid)
+                                        event_bus.emit_log(f"  [完成] {msg_str}")
+                            except Exception as e:
+                                if gid not in fill_sync_failed:
+                                    fill_sync_failed.append(gid)
+                                event_bus.emit_log(f"  [异常] 第 {gid} 题回填失败: {e}", level="warning")
+                            if self._paused:
+                                ok_p, _ = self._wait_if_paused()
+                                if not ok_p:
+                                    event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                                    ai_thread.join(timeout=2.0)
+                                    return
+                                # 恢复后重新作答暂停时的当前题，防止中途被打断或页面变动
+                                continue
+                            if not self._sleep_cancelable(random.uniform(0.25, 0.55)):
+                                ai_thread.join(timeout=2.0)
+                                return
+                            if self._paused:
+                                continue
+                            idx_full += 1
+                        filled_in_full_preview = True
+                    finally:
+                        self._restore_answer_sheet()
         except Exception as e:
             event_bus.emit_log(f"[{mode_label}] 切换整卷预览跳过，将改为单题边推边填: {e}", level="warning")
 
@@ -2591,11 +2595,15 @@ class PipelineController:
                 return False
             event_bus.emit_log("[提示] 检测到题目启用了特殊显示字体（font-cxsecret），将自动截取高清题目图片供 AI 识图作答。")
 
-        # 局部截图（如有图片/公式/主观题且引擎支持）：仅在截图识别时临时避让固定浮层与右侧答题卡，截完立即恢复
-        if provider_needs_screenshots(cfg) and any(item.get("hasImg") for item in items):
-            if mode_code in ("exam", "homework"):
-                self._collapse_answer_sheet(log_once=True)
-            try:
+        # 考试 / 作业模式：在截图、AI 思考与回填全过程保持侧边答题卡/计时栏收起，方便用户看清 AI 在每道题中的选择；结束后自动恢复
+        side_sheet_collapsed = False
+        if mode_code in ("exam", "homework"):
+            self._collapse_answer_sheet(log_once=True)
+            side_sheet_collapsed = True
+
+        try:
+            # 局部截图（如有图片/公式/主观题且引擎支持）
+            if provider_needs_screenshots(cfg) and any(item.get("hasImg") for item in items):
                 self._emit_task_state(
                     True,
                     stage="capturing",
@@ -2620,277 +2628,278 @@ class PipelineController:
                     on_progress=_on_capture_progress,
                 )
                 event_bus.emit_log(f"局部截图完成，共保存 {captured_count}/{len(items)} 张。")
-            finally:
-                self._restore_answer_sheet()
 
-            # 若字体混淆题大面积截图仍异常（如后台/息屏导致 WebView 未渲染新帧），立即中止防误答/浪费额度
-            font_secret_items = [it for it in items if it.get("hasFontSecret")]
-            invalid_fs = [it for it in font_secret_items if it.get("capture_invalid") or not it.get("image_b64")]
-            if font_secret_items and len(invalid_fs) >= max(2, (len(font_secret_items) + 2) // 3):
-                bad_ids = ", ".join(str(it.get("id")) for it in invalid_fs[:8])
-                event_bus.emit_log(
-                    f"[需要人工] 检测到 {len(invalid_fs)}/{len(font_secret_items)} 道字体混淆题截图异常（第 {bad_ids} 题，疑似后台/息屏导致页面未刷新渲染），"
-                    "已中止本次自动作答，请回到前台页面后重试！",
-                    level="warning",
-                )
-                event_bus.publish(
-                    "solve_outcome",
-                    {"status": "pending_submit", "mode": mode_code, "mode_label": mode_label, "message": "截图异常，请切回前台重试"},
-                )
-                return False
-
-        if self._stop_requested:
-            event_bus.emit_log("已取消推理。")
-            return False
-        ok_p, _ = self._wait_if_paused()
-        if not ok_p:
-            event_bus.emit_log("已取消推理。")
-            return False
-
-        # 全题先缓存本地 + 严格逐批串行推理 + 整卷「边推边填」（第 1 批返回即按 1→N 回填，同时后台按顺序发第 2 批，永不并发卡死）
-        provider = cfg.get("ai_provider", "DeepSeek API")
-        self._emit_task_state(
-            True,
-            stage="thinking",
-            stage_label=f"[{mode_label}] AI ({provider}) 正在逐批思考 {len(items)} 道题目...",
-            mode=mode_code,
-            started_at=task_started_at,
-        )
-
-        batch_queue: queue.Queue[Any] = queue.Queue()
-        pipe_state: dict[str, Any] = {
-            "answers": {},
-            "err": None,
-            "think_sec": 0.0,
-            "done_batches": 0,
-            "total_batches": 1,
-            "filling_started": False,
-        }
-        pipe_lock = threading.Lock()
-
-        def _on_page_batch_progress(done_b: int, total_b: int, done_q: int, total_q: int) -> None:
-            with pipe_lock:
-                pipe_state["done_batches"] = done_b
-                pipe_state["total_batches"] = total_b
-                already_filling = pipe_state["filling_started"]
-            if self._stop_requested or self._paused:
-                return
-            if total_b > 1 and not already_filling:
-                self._emit_task_state(
-                    True,
-                    stage="thinking",
-                    stage_label=f"[{mode_label}] AI ({provider}) 逐批推理：已完成 {done_b}/{total_b} 批（{done_q}/{total_q} 题）...",
-                    mode=mode_code,
-                    started_at=task_started_at,
-                )
-
-        def _on_batch_ready(b_idx: int, total_b: int, _b_items: list[dict[str, Any]], b_answers: dict[str, Any]) -> None:
-            with pipe_lock:
-                pipe_state["total_batches"] = total_b
-            batch_queue.put((b_idx, total_b, b_answers))
-
-        def _ai_worker() -> None:
-            t0 = time.time()
-            try:
-                res = run_ai_inference(
-                    items,
-                    cfg,
-                    on_log=lambda msg, level="info": None if self._paused else event_bus.emit_log(msg, level=level),
-                    on_progress=_on_page_batch_progress,
-                    should_stop=lambda: self._stop_requested,
-                    on_batch_ready=_on_batch_ready,
-                    cache_meta={"mode": mode_code, "url": self.bridge.get_url()},
-                )
-                pipe_state["answers"] = res if isinstance(res, dict) else {}
-            except BaseException as exc:
-                pipe_state["err"] = exc
-            finally:
-                pipe_state["think_sec"] = time.time() - t0
-                batch_queue.put(None)
-
-        ai_thread = threading.Thread(target=_ai_worker, daemon=True)
-        ai_thread.start()
-
-        fid = None if target_frame.is_main else target_frame.frame_id
-        total_items = len(items)
-        fill_t0: float | None = None
-        fill_sync_failed: list[str] = []
-        filled_ids: set[str] = set()
-        filled_count = 0
-        answers: dict[str, Any] = {}
-        pending_answer_queue: list[tuple[str, Any]] = []
-        cached_qids: set[str] = set()
-        ai_done = False
-        waiting_next_shown = -1
-        first_batch_logged = False
-
-        while True:
-            if self._stop_requested:
-                event_bus.emit_log("已停止剩余题目推理与回填。", level="warning")
-                ai_thread.join(timeout=2.0)
-                return False
-
-            # 持续静默接收并缓存 AI 返回的所有批次答案（即使处于暂停状态也会先缓存，绝不丢失）
-            while not ai_done:
-                try:
-                    pkt = batch_queue.get_nowait()
-                except queue.Empty:
-                    break
-                if pkt is None:
-                    ai_done = True
-                    break
-                b_idx, total_b, b_answers = pkt
-                if b_answers:
-                    for q_id, opts in b_answers.items():
-                        qid_str = str(q_id)
-                        answers[qid_str] = opts
-                        if qid_str not in cached_qids:
-                            cached_qids.add(qid_str)
-                            pending_answer_queue.append((qid_str, opts))
-
-            if self._paused:
-                # 暂停时只静默缓存已到达的 AI 答案，不执行任何页面点击或填写
-                if not ai_done and not ai_thread.is_alive():
-                    ai_done = True
-                self._pause_event.wait(timeout=0.2)
-                continue
-
-            if not pending_answer_queue:
-                if ai_done or not ai_thread.is_alive():
-                    break
-                try:
-                    pkt = batch_queue.get(timeout=0.2)
-                    if pkt is None:
-                        ai_done = True
-                    else:
-                        b_idx, total_b, b_answers = pkt
-                        if b_answers:
-                            for q_id, opts in b_answers.items():
-                                qid_str = str(q_id)
-                                answers[qid_str] = opts
-                                if qid_str not in cached_qids:
-                                    cached_qids.add(qid_str)
-                                    pending_answer_queue.append((qid_str, opts))
-                except queue.Empty:
-                    if fill_t0 is not None and not self._paused:
-                        with pipe_lock:
-                            cur_done_b = pipe_state["done_batches"]
-                            cur_tot_b = pipe_state["total_batches"]
-                        if cur_tot_b > 1 and cur_done_b < cur_tot_b and waiting_next_shown != cur_done_b:
-                            waiting_next_shown = cur_done_b
-                            self._emit_task_state(
-                                True,
-                                stage="thinking",
-                                stage_label=(
-                                    f"[{mode_label}] 已填 {filled_count}/{total_items} 题，"
-                                    f"正在等待 AI 逐批推理第 {cur_done_b + 1}/{cur_tot_b} 批..."
-                                ),
-                                mode=mode_code,
-                                started_at=task_started_at,
-                            )
-                continue
-
-            if not first_batch_logged:
-                first_batch_logged = True
-                fill_t0 = time.time()
-                with pipe_lock:
-                    pipe_state["filling_started"] = True
-                    cur_tot_b = pipe_state["total_batches"]
-                if cur_tot_b > 1:
+                # 若字体混淆题大面积截图仍异常（如后台/息屏导致 WebView 未渲染新帧），立即中止防误答/浪费额度
+                font_secret_items = [it for it in items if it.get("hasFontSecret")]
+                invalid_fs = [it for it in font_secret_items if it.get("capture_invalid") or not it.get("image_b64")]
+                if font_secret_items and len(invalid_fs) >= max(2, (len(font_secret_items) + 2) // 3):
+                    bad_ids = ", ".join(str(it.get("id")) for it in invalid_fs[:8])
                     event_bus.emit_log(
-                        f"答案已缓存到达，开始按顺序边推边填（后台将逐批顺序请求下一批）..."
+                        f"[需要人工] 检测到 {len(invalid_fs)}/{len(font_secret_items)} 道字体混淆题截图异常（第 {bad_ids} 题，疑似后台/息屏导致页面未刷新渲染），"
+                        "已中止本次自动作答，请回到前台页面后重试！",
+                        level="warning",
                     )
-                else:
-                    event_bus.emit_log(f"收到完整答案并已缓存，开始逐题模拟人工节奏回填 {len(pending_answer_queue)} 道题...")
+                    event_bus.publish(
+                        "solve_outcome",
+                        {"status": "pending_submit", "mode": mode_code, "mode_label": mode_label, "message": "截图异常，请切回前台重试"},
+                    )
+                    return False
 
-            qid_str, opts = pending_answer_queue[0]
-            if qid_str in filled_ids:
-                pending_answer_queue.pop(0)
-                continue
+            if self._stop_requested:
+                event_bus.emit_log("已取消推理。")
+                return False
+            ok_p, _ = self._wait_if_paused()
+            if not ok_p:
+                event_bus.emit_log("已取消推理。")
+                return False
 
-            with pipe_lock:
-                cur_done_b = pipe_state["done_batches"]
-                cur_tot_b = pipe_state["total_batches"]
-            cur_step_num = min(total_items, filled_count + 1)
-            if cur_tot_b > 1 and cur_done_b < cur_tot_b:
-                lbl = f"[{mode_label}] 边推边填：正在填第 {cur_step_num}/{total_items} 题（AI 逐批推理：已完成 {cur_done_b}/{cur_tot_b} 批）..."
-            else:
-                lbl = f"[{mode_label}] 正在填写第 {cur_step_num}/{total_items} 题..."
+            # 全题先缓存本地 + 严格逐批串行推理 + 整卷「边推边填」（第 1 批返回即按 1→N 回填，同时后台按顺序发第 2 批，永不并发卡死）
+            provider = cfg.get("ai_provider", "DeepSeek API")
             self._emit_task_state(
                 True,
-                stage="filling",
-                stage_label=lbl,
+                stage="thinking",
+                stage_label=f"[{mode_label}] AI ({provider}) 正在逐批思考 {len(items)} 道题目...",
                 mode=mode_code,
                 started_at=task_started_at,
             )
-            opts_list = opts if isinstance(opts, list) else [str(opts)]
-            fill_js = build_fill_single_answer_js(qid_str, [str(o) for o in opts_list], card_index=card_index)
-            try:
-                raw_msg = self.bridge.eval_js(fill_js, frame_id=fid)
-                msg = parse_js_json(raw_msg)
-                msg_str = msg if isinstance(msg, str) else str(raw_msg or "")
-                if msg_str:
-                    if "[同步失败]" in msg_str or "未找到题目" in msg_str or "未匹配到选项" in msg_str:
-                        if qid_str not in fill_sync_failed:
-                            fill_sync_failed.append(qid_str)
-                        event_bus.emit_log(f"  [警告] {msg_str}", level="warning")
+
+            batch_queue: queue.Queue[Any] = queue.Queue()
+            pipe_state: dict[str, Any] = {
+                "answers": {},
+                "err": None,
+                "think_sec": 0.0,
+                "done_batches": 0,
+                "total_batches": 1,
+                "filling_started": False,
+            }
+            pipe_lock = threading.Lock()
+
+            def _on_page_batch_progress(done_b: int, total_b: int, done_q: int, total_q: int) -> None:
+                with pipe_lock:
+                    pipe_state["done_batches"] = done_b
+                    pipe_state["total_batches"] = total_b
+                    already_filling = pipe_state["filling_started"]
+                if self._stop_requested or self._paused:
+                    return
+                if total_b > 1 and not already_filling:
+                    self._emit_task_state(
+                        True,
+                        stage="thinking",
+                        stage_label=f"[{mode_label}] AI ({provider}) 逐批推理：已完成 {done_b}/{total_b} 批（{done_q}/{total_q} 题）...",
+                        mode=mode_code,
+                        started_at=task_started_at,
+                    )
+
+            def _on_batch_ready(b_idx: int, total_b: int, _b_items: list[dict[str, Any]], b_answers: dict[str, Any]) -> None:
+                with pipe_lock:
+                    pipe_state["total_batches"] = total_b
+                batch_queue.put((b_idx, total_b, b_answers))
+
+            def _ai_worker() -> None:
+                t0 = time.time()
+                try:
+                    res = run_ai_inference(
+                        items,
+                        cfg,
+                        on_log=lambda msg, level="info": None if self._paused else event_bus.emit_log(msg, level=level),
+                        on_progress=_on_page_batch_progress,
+                        should_stop=lambda: self._stop_requested,
+                        on_batch_ready=_on_batch_ready,
+                        cache_meta={"mode": mode_code, "url": self.bridge.get_url()},
+                    )
+                    pipe_state["answers"] = res if isinstance(res, dict) else {}
+                except BaseException as exc:
+                    pipe_state["err"] = exc
+                finally:
+                    pipe_state["think_sec"] = time.time() - t0
+                    batch_queue.put(None)
+
+            ai_thread = threading.Thread(target=_ai_worker, daemon=True)
+            ai_thread.start()
+
+            fid = None if target_frame.is_main else target_frame.frame_id
+            total_items = len(items)
+            fill_t0: float | None = None
+            fill_sync_failed: list[str] = []
+            filled_ids: set[str] = set()
+            filled_count = 0
+            answers: dict[str, Any] = {}
+            pending_answer_queue: list[tuple[str, Any]] = []
+            cached_qids: set[str] = set()
+            ai_done = False
+            waiting_next_shown = -1
+            first_batch_logged = False
+
+            while True:
+                if self._stop_requested:
+                    event_bus.emit_log("已停止剩余题目推理与回填。", level="warning")
+                    ai_thread.join(timeout=2.0)
+                    return False
+
+                # 持续静默接收并缓存 AI 返回的所有批次答案（即使处于暂停状态也会先缓存，绝不丢失）
+                while not ai_done:
+                    try:
+                        pkt = batch_queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if pkt is None:
+                        ai_done = True
+                        break
+                    b_idx, total_b, b_answers = pkt
+                    if b_answers:
+                        for q_id, opts in b_answers.items():
+                            qid_str = str(q_id)
+                            answers[qid_str] = opts
+                            if qid_str not in cached_qids:
+                                cached_qids.add(qid_str)
+                                pending_answer_queue.append((qid_str, opts))
+
+                if self._paused:
+                    # 暂停时只静默缓存已到达的 AI 答案，不执行任何页面点击或填写
+                    if not ai_done and not ai_thread.is_alive():
+                        ai_done = True
+                    self._pause_event.wait(timeout=0.2)
+                    continue
+
+                if not pending_answer_queue:
+                    if ai_done or not ai_thread.is_alive():
+                        break
+                    try:
+                        pkt = batch_queue.get(timeout=0.2)
+                        if pkt is None:
+                            ai_done = True
+                        else:
+                            b_idx, total_b, b_answers = pkt
+                            if b_answers:
+                                for q_id, opts in b_answers.items():
+                                    qid_str = str(q_id)
+                                    answers[qid_str] = opts
+                                    if qid_str not in cached_qids:
+                                        cached_qids.add(qid_str)
+                                        pending_answer_queue.append((qid_str, opts))
+                    except queue.Empty:
+                        if fill_t0 is not None and not self._paused:
+                            with pipe_lock:
+                                cur_done_b = pipe_state["done_batches"]
+                                cur_tot_b = pipe_state["total_batches"]
+                            if cur_tot_b > 1 and cur_done_b < cur_tot_b and waiting_next_shown != cur_done_b:
+                                waiting_next_shown = cur_done_b
+                                self._emit_task_state(
+                                    True,
+                                    stage="thinking",
+                                    stage_label=(
+                                        f"[{mode_label}] 已填 {filled_count}/{total_items} 题，"
+                                        f"正在等待 AI 逐批推理第 {cur_done_b + 1}/{cur_tot_b} 批..."
+                                    ),
+                                    mode=mode_code,
+                                    started_at=task_started_at,
+                                )
+                    continue
+
+                if not first_batch_logged:
+                    first_batch_logged = True
+                    fill_t0 = time.time()
+                    with pipe_lock:
+                        pipe_state["filling_started"] = True
+                        cur_tot_b = pipe_state["total_batches"]
+                    if cur_tot_b > 1:
+                        event_bus.emit_log(
+                            f"答案已缓存到达，开始按顺序边推边填（后台将逐批顺序请求下一批）..."
+                        )
                     else:
-                        if qid_str in fill_sync_failed:
-                            fill_sync_failed.remove(qid_str)
-                        event_bus.emit_log(f"  [完成] {msg_str}")
-            except Exception as e:
-                if qid_str not in fill_sync_failed:
-                    fill_sync_failed.append(qid_str)
-                event_bus.emit_log(f"  [异常] 第 {qid_str} 题回填失败: {e}", level="warning")
+                        event_bus.emit_log(f"收到完整答案并已缓存，开始逐题模拟人工节奏回填 {len(pending_answer_queue)} 道题...")
 
-            # 若填答该题期间点了暂停：暂不弹出该题，恢复后重新校验 frame 并重新填答该题，确保不漏题
-            if self._paused:
-                ok_p, _ = self._wait_if_paused()
-                if not ok_p:
+                qid_str, opts = pending_answer_queue[0]
+                if qid_str in filled_ids:
+                    pending_answer_queue.pop(0)
+                    continue
+
+                with pipe_lock:
+                    cur_done_b = pipe_state["done_batches"]
+                    cur_tot_b = pipe_state["total_batches"]
+                cur_step_num = min(total_items, filled_count + 1)
+                if cur_tot_b > 1 and cur_done_b < cur_tot_b:
+                    lbl = f"[{mode_label}] 边推边填：正在填第 {cur_step_num}/{total_items} 题（AI 逐批推理：已完成 {cur_done_b}/{cur_tot_b} 批）..."
+                else:
+                    lbl = f"[{mode_label}] 正在填写第 {cur_step_num}/{total_items} 题..."
+                self._emit_task_state(
+                    True,
+                    stage="filling",
+                    stage_label=lbl,
+                    mode=mode_code,
+                    started_at=task_started_at,
+                )
+                opts_list = opts if isinstance(opts, list) else [str(opts)]
+                fill_js = build_fill_single_answer_js(qid_str, [str(o) for o in opts_list], card_index=card_index)
+                try:
+                    raw_msg = self.bridge.eval_js(fill_js, frame_id=fid)
+                    msg = parse_js_json(raw_msg)
+                    msg_str = msg if isinstance(msg, str) else str(raw_msg or "")
+                    if msg_str:
+                        if "[同步失败]" in msg_str or "未找到题目" in msg_str or "未匹配到选项" in msg_str:
+                            if qid_str not in fill_sync_failed:
+                                fill_sync_failed.append(qid_str)
+                            event_bus.emit_log(f"  [警告] {msg_str}", level="warning")
+                        else:
+                            if qid_str in fill_sync_failed:
+                                fill_sync_failed.remove(qid_str)
+                            event_bus.emit_log(f"  [完成] {msg_str}")
+                except Exception as e:
+                    if qid_str not in fill_sync_failed:
+                        fill_sync_failed.append(qid_str)
+                    event_bus.emit_log(f"  [异常] 第 {qid_str} 题回填失败: {e}", level="warning")
+
+                # 若填答该题期间点了暂停：暂不弹出该题，恢复后重新校验 frame 并重新填答该题，确保不漏题
+                if self._paused:
+                    ok_p, _ = self._wait_if_paused()
+                    if not ok_p:
+                        event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                        ai_thread.join(timeout=2.0)
+                        return False
+                    fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=card_index)
+                    if fr_chk:
+                        fid = None if fr_chk.is_main else fr_chk.frame_id
+                    continue
+
+                filled_ids.add(qid_str)
+                filled_count += 1
+                pending_answer_queue.pop(0)
+
+                if not self._sleep_cancelable(random.uniform(0.35, 0.85)):
                     event_bus.emit_log("已停止剩余题目回填。", level="warning")
                     ai_thread.join(timeout=2.0)
                     return False
-                fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=card_index)
-                if fr_chk:
-                    fid = None if fr_chk.is_main else fr_chk.frame_id
-                continue
+                if self._paused:
+                    # 刚填完后立即暂停：等待恢复并刷新 frame，继续下一题
+                    ok_p, _ = self._wait_if_paused()
+                    if not ok_p:
+                        event_bus.emit_log("已停止剩余题目回填。", level="warning")
+                        ai_thread.join(timeout=2.0)
+                        return False
+                    fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=card_index)
+                    if fr_chk:
+                        fid = None if fr_chk.is_main else fr_chk.frame_id
 
-            filled_ids.add(qid_str)
-            filled_count += 1
-            pending_answer_queue.pop(0)
+            ai_thread.join(timeout=3.0)
+            think_sec = float(pipe_state["think_sec"] or 0.0)
+            if pipe_state["err"] is not None:
+                raise pipe_state["err"]
 
-            if not self._sleep_cancelable(random.uniform(0.35, 0.85)):
-                event_bus.emit_log("已停止剩余题目回填。", level="warning")
-                ai_thread.join(timeout=2.0)
+            if isinstance(pipe_state["answers"], dict) and pipe_state["answers"]:
+                for k, v in pipe_state["answers"].items():
+                    if str(k) not in answers:
+                        answers[str(k)] = v
+
+            if not answers:
+                event_bus.emit_log("[警告] 未收到可回填的答案数据。", level="warning")
                 return False
-            if self._paused:
-                # 刚填完后立即暂停：等待恢复并刷新 frame，继续下一题
-                ok_p, _ = self._wait_if_paused()
-                if not ok_p:
-                    event_bus.emit_log("已停止剩余题目回填。", level="warning")
-                    ai_thread.join(timeout=2.0)
-                    return False
-                fr_chk, _it_chk, _d_chk, _s_chk = self._extract_current_page_questions(card_index=card_index)
-                if fr_chk:
-                    fid = None if fr_chk.is_main else fr_chk.frame_id
 
-        ai_thread.join(timeout=3.0)
-        think_sec = float(pipe_state["think_sec"] or 0.0)
-        if pipe_state["err"] is not None:
-            raise pipe_state["err"]
-
-        if isinstance(pipe_state["answers"], dict) and pipe_state["answers"]:
-            for k, v in pipe_state["answers"].items():
-                if str(k) not in answers:
-                    answers[str(k)] = v
-
-        if not answers:
-            event_bus.emit_log("[警告] 未收到可回填的答案数据。", level="warning")
-            return False
-
-        if self._stop_requested:
-            event_bus.emit_log("已停止回填。")
-            return False
+            if self._stop_requested:
+                event_bus.emit_log("已停止回填。")
+                return False
+        finally:
+            if side_sheet_collapsed:
+                self._restore_answer_sheet()
 
         fill_sec = (time.time() - fill_t0) if fill_t0 is not None else 0.0
         total_sec = time.time() - step_t0

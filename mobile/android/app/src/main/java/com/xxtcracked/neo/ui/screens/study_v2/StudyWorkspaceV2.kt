@@ -64,6 +64,7 @@ import com.xxtcracked.neo.ui.components.ControlPanelWebViewSlot
 import com.xxtcracked.neo.ui.components.FusedLiveConsoleHeader
 import com.xxtcracked.neo.ui.components.GeminiAuraBorderOverlay
 import com.xxtcracked.neo.ui.components.answeringTouchLockPhase
+import com.xxtcracked.neo.ui.components.compactPillLabel
 import com.xxtcracked.neo.ui.components.shouldShowGeminiGlow
 import com.xxtcracked.neo.ui.theme.NeoMotion
 import kotlinx.coroutines.delay
@@ -235,8 +236,6 @@ fun StudyWorkspaceV2Content(
         val collapsedOffsetPx = with(density) { (expandedStudyWebHeight + 1.dp).toPx() }
         val hideCompletelyOffsetPx = with(density) { (totalHeight + 240.dp).toPx() }
         val collapsedCardReserve = when {
-            showLiveUpdatePromoPrompt && (liveState.running || liveState.needsAttention) -> 148.dp
-            showLiveUpdatePromoPrompt -> 132.dp
             liveState.running || liveState.needsAttention -> 104.dp
             else -> 76.dp
         }
@@ -464,22 +463,16 @@ fun StudyWorkspaceV2Content(
             }
         }
 
-        // Layer 4: Floating AI / video / sign status pill
+        // Layer 4: Floating sign-success banner only (task status pill now stays at TopAppBar height
+        // in XxtCrackedScreen: right-aligned on task page, horizontally centered when away from task page).
         val isSignSuccessBanner = liveState.stage == "sign_success"
-        val isPostSolveBanner = liveState.stage == "pending_submit" || liveState.stage == "submitted"
-        val isStatusBanner = isSignSuccessBanner || isPostSolveBanner
         GeminiAuraBorderOverlay(
-            active = !onboardingFullscreen && (liveState.running || liveState.needsAttention || isStatusBanner),
-            showGlow = liveState.shouldShowGeminiGlow(),
-            ghosted = (!isStudy || isV2NativeOverlay) && !isSignSuccessBanner,
-            statusLabel = when (liveState.stage) {
-                "sign_success" -> liveState.title.ifBlank { "签到成功" }
-                "pending_submit" -> "待提交"
-                "submitted" -> "已提交"
-                else -> liveState.subtitle.ifBlank { liveState.title }
-            },
-            onReturnToTask = onReturnToTask,
-            onGhostPillBoundsChanged = onGhostPillBoundsChanged,
+            active = !onboardingFullscreen && isSignSuccessBanner,
+            showGlow = false,
+            ghosted = false,
+            statusLabel = liveState.compactPillLabel(),
+            onReturnToTask = null,
+            onGhostPillBoundsChanged = {},
             modifier = Modifier.fillMaxSize(),
         )
 

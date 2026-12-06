@@ -111,6 +111,10 @@ def _build_debug_log_bundle(controller: PipelineController) -> tuple[str, str]:
         "kimi_api_key": _mask_secret(str(cfg.get("kimi_api_key") or ""), 4, 4),
         "kimi_model": cfg.get("kimi_model", ""),
         "kimi_reasoning_effort": cfg.get("kimi_reasoning_effort", ""),
+        "custom_base_url": cfg.get("custom_base_url", ""),
+        "custom_api_key": _mask_secret(str(cfg.get("custom_api_key") or ""), 4, 4),
+        "custom_model": cfg.get("custom_model", ""),
+        "custom_vision": bool(cfg.get("custom_vision", True)),
         "agy_source": cfg.get("agy_source", ""),
         "agy_model": cfg.get("agy_model", ""),
         "agy_effort": cfg.get("agy_effort", ""),
@@ -586,6 +590,9 @@ class NeoAppServer:
                             "zhipu_api_key",
                             "doubao_api_key",
                             "kimi_api_key",
+                            "custom_base_url",
+                            "custom_api_key",
+                            "custom_model",
                             "agy_path",
                             "agy_source",
                         ):
@@ -595,6 +602,8 @@ class NeoAppServer:
                             spec = OPENAI_API_SPECS[target]
                             if "api_key" in body and body["api_key"] is not None:
                                 cfg[spec["key_field"]] = str(body["api_key"]).strip()
+                            if target == "custom" and "base_url" in body and body["base_url"] is not None:
+                                cfg["custom_base_url"] = str(body["base_url"]).strip()
                         items = fetch_available_models(target, cfg)
                         if target == "agy":
                             set_cached_agy_models(items)
@@ -639,6 +648,11 @@ class NeoAppServer:
                                 cfg[mf] = str(body["model"]).strip()
                             if mf in body and body[mf] is not None:
                                 cfg[mf] = str(body[mf]).strip()
+                            if target == "custom":
+                                if "base_url" in body and body["base_url"] is not None:
+                                    cfg["custom_base_url"] = str(body["base_url"]).strip()
+                                if "custom_base_url" in body and body["custom_base_url"] is not None:
+                                    cfg["custom_base_url"] = str(body["custom_base_url"]).strip()
                             res = check_api_provider_status(target, cfg, timeout_sec=10)
                         else:
                             res = check_deepseek_status(cfg, timeout_sec=10)

@@ -612,10 +612,9 @@ object ChaoxingChapterMobileUiInjector {
               max-width: 100% !important;
               min-width: 0 !important;
               margin: 0 !important;
-              padding: 8px 6px 28px !important;
+              padding: 6px 6px 28px !important;
               background: #ffffff !important;
               overflow-x: hidden !important;
-              font-family: "Roboto", system-ui, -apple-system, sans-serif !important;
               font-size: 15px !important;
               line-height: 1.6 !important;
               color: #1f2937 !important;
@@ -623,6 +622,7 @@ object ChaoxingChapterMobileUiInjector {
             }
             * {
               box-sizing: border-box !important;
+              max-width: 100% !important;
             }
             iframe#frame_content, iframe[src*="/api/work"], iframe[src*="/work/"] {
               display: block !important;
@@ -631,9 +631,11 @@ object ChaoxingChapterMobileUiInjector {
               min-width: 0 !important;
               border: 0 !important;
             }
-            .CeYan, .ZyBottom, .ZyTop, .TiMu, .questionLi, .padBom50,
-            .fanyaMarking, .fanyaMarking_left, .marking_left, .mark_table, .singleQuesId,
-            .Py_answer, .mark_item {
+            .wid1100, .wid1000, .main, .wrap, .content, form,
+            .CeYan, .ZyBottom, .ZyTop, .TiMu, .questionLi, .padBom50, .padBom20,
+            .fanyaMarking, .fanyaMarking_left, .fanyaMarkingBootm, .marking_left,
+            .marking_content, .mark_table, .singleQuesId, .Py_answer, .mark_item,
+            .LeftSide, .RightSide, #RightCon, .stem_answer, .Zy_ulTop, .Zy_ulBottom {
               width: 100% !important;
               max-width: 100% !important;
               min-width: 0 !important;
@@ -650,31 +652,33 @@ object ChaoxingChapterMobileUiInjector {
               margin-bottom: 12px !important;
               border: 1px solid #e6eaf2 !important;
             }
-            .Zy_TItle, .mark_name, .qtContent {
+            .Zy_TItle, .mark_name, .qtContent, .mark_title {
               width: 100% !important;
+              max-width: 100% !important;
               font-size: 15px !important;
               line-height: 1.6 !important;
               word-break: break-word !important;
+              white-space: normal !important;
             }
             img, table {
               max-width: 100% !important;
               height: auto !important;
             }
-            /* Touch-friendly choice options */
+            /* Touch-friendly choice options without breaking native Chaoxing radio/checkbox DOM */
             .Zy_ulTop li, .Zy_ulBottom li, .answerBg, .stem_answer > div, .stem_answer > li {
               width: 100% !important;
-              min-height: 44px !important;
-              padding: 10px 12px !important;
+              max-width: 100% !important;
+              min-width: 0 !important;
+              min-height: 40px !important;
+              padding: 8px 10px !important;
               margin: 6px 0 !important;
-              border-radius: 12px !important;
+              border-radius: 10px !important;
               background: #ffffff !important;
               border: 1px solid #e2e8f0 !important;
               font-size: 14.5px !important;
               line-height: 1.5 !important;
-              display: flex !important;
-              align-items: center !important;
-              gap: 8px !important;
               word-break: break-word !important;
+              white-space: normal !important;
             }
             .Zy_ulTop li:has(input:checked), .Zy_ulBottom li:has(input:checked),
             .answerBg.cur, .answerBg.check_answer, .answerBg.check_answer_dx {
@@ -930,21 +934,6 @@ object ChaoxingChapterMobileUiInjector {
                     hideFloatingWidgets(doc, win, null, null);
                     doc.querySelectorAll('iframe').forEach(function(ifr) {
                       try {
-                        var src = (ifr.getAttribute('src') || '').toLowerCase();
-                        var isWorkIframe = src.indexOf('/modules/work') !== -1 ||
-                          src.indexOf('/api/work') !== -1 ||
-                          src.indexOf('/mooc2/work') !== -1 ||
-                          src.indexOf('/mooc-ans/work') !== -1 ||
-                          src.indexOf('dohomework') !== -1;
-                        if (isWorkIframe) {
-                          // Keep chapter quiz iframe in authentic desktop layout (scrollable horizontally if needed)
-                          var ct = ifr.closest('.ans-attach-ct');
-                          if (ct) {
-                            ct.style.setProperty('overflow-x', 'auto', 'important');
-                            ct.style.setProperty('-webkit-overflow-scrolling', 'touch', 'important');
-                          }
-                          return;
-                        }
                         ifr.removeAttribute('width');
                         ifr.style.width = '100%';
                         ifr.style.maxWidth = '100%';
@@ -960,12 +949,9 @@ object ChaoxingChapterMobileUiInjector {
                     href.indexOf('/mooc-ans/work/') !== -1 ||
                     doc.querySelector('.CeYan, .TiMu, .questionLi, .Zy_ulTop, .Py_answer')
                   ) {
-                    // Chapter quiz keeps authentic desktop layout (do not inject mobile WORK_CSS or viewport override)
-                    var oldWorkCss = doc.getElementById('__neo_chapter_mobile_work');
-                    if (oldWorkCss && oldWorkCss.parentNode) {
-                      oldWorkCss.parentNode.removeChild(oldWorkCss);
-                    }
-                    return;
+                    // Reflow chapter quiz desktop wrappers to fit phone width cleanly (preserves font-cxsecret & DOM)
+                    ensureViewport(doc);
+                    injectCss(doc, '__neo_chapter_mobile_work', WORK_CSS);
                   } else if (href.indexOf('/ananas/modules/pdf') !== -1 || href.indexOf('/ananas/modules/doc') !== -1 || href.indexOf('/ananas/modules/ppt') !== -1) {
                     ensureViewport(doc);
                     injectCss(doc, '__neo_chapter_mobile_doc', DOC_CSS);

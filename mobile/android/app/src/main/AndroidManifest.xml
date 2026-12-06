@@ -66,6 +66,7 @@
         <service
             android:name=".service.StudyLiveUpdateService"
             android:exported="false"
+            android:stopWithTask="true"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
@@ -76,6 +77,7 @@
         <service
             android:name=".service.StudyScreenCaptureService"
             android:exported="false"
+            android:stopWithTask="true"
             android:foregroundServiceType="mediaProjection" />
 
         <!-- FileProvider for sharing exported debug logs -->

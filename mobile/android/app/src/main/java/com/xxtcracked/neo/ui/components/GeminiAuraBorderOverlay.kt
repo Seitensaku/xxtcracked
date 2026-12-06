@@ -60,6 +60,20 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.xxtcracked.neo.service.LiveUpdateState
+
+/** Concise pill label without verbose mode prefixes like "[章节模式]". */
+fun LiveUpdateState.compactPillLabel(): String {
+    return when {
+        stage == "sign_success" -> "签到成功"
+        stage == "pending_submit" -> "待提交"
+        stage == "submitted" -> "已提交"
+        paused -> "已暂停"
+        shortCriticalText.isNotBlank() && shortCriticalText != "待命中" -> shortCriticalText
+        running -> "运行中"
+        else -> ""
+    }
+}
 
 // Refined Google Gemini liquid aura palette (smoothly interpolated, no harsh bands)
 private val GeminiLiquidColors = intArrayOf(
@@ -104,7 +118,7 @@ fun GeminiAuraBorderOverlay(
     val visible = active && statusLabel.isNotBlank()
     val returnToTask = onReturnToTask?.takeIf { visible && ghosted }
     var pillBounds by remember { mutableStateOf<Rect?>(null) }
-    val touchBounds = pillBounds.takeIf { returnToTask != null }
+    val touchBounds = pillBounds.takeIf { returnToTask != null || (visible && ghosted) }
 
     DisposableEffect(touchBounds) {
         onGhostPillBoundsChanged(touchBounds)
@@ -112,12 +126,6 @@ fun GeminiAuraBorderOverlay(
             onGhostPillBoundsChanged(null)
         }
     }
-
-    val containerAlpha by animateFloatAsState(
-        targetValue = if (ghosted) 0.50f else 1.0f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "floatingPillGhostAlpha",
-    )
 
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -139,8 +147,7 @@ fun GeminiAuraBorderOverlay(
                 scaleOut(targetScale = 0.93f, animationSpec = tween(180)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 12.dp, start = 20.dp, end = 20.dp)
-                .graphicsLayer { alpha = containerAlpha }
+                .padding(top = 10.dp, start = 20.dp, end = 20.dp)
                 .onGloballyPositioned { pillBounds = it.boundsInWindow() },
         ) {
             val actionModifier = if (returnToTask != null) {
@@ -156,7 +163,8 @@ fun GeminiAuraBorderOverlay(
             GeminiStatusPill(
                 statusLabel = statusLabel,
                 showGlow = showGlow,
-                showReturnHint = returnToTask != null,
+                showReturnHint = false,
+                compact = false,
                 modifier = actionModifier,
             )
         }
@@ -164,10 +172,11 @@ fun GeminiAuraBorderOverlay(
 }
 
 @Composable
-private fun GeminiStatusPill(
+fun GeminiStatusPill(
     statusLabel: String,
     showGlow: Boolean,
-    showReturnHint: Boolean,
+    showReturnHint: Boolean = false,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val glowAlpha by animateFloatAsState(
@@ -241,7 +250,7 @@ private fun GeminiStatusPill(
 
     Box(
         modifier = modifier
-            .padding(6.dp)
+            .padding(if (compact) 4.dp else 6.dp)
             .drawBehind {
                 if (glowAlpha <= 0.01f) return@drawBehind
                 val w = size.width
@@ -279,15 +288,18 @@ private fun GeminiStatusPill(
             },
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             contentColor = MaterialTheme.colorScheme.onSurface,
             shape = RoundedCornerShape(999.dp),
             border = if (!showGlow) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
-            shadowElevation = if (showGlow) 2.dp else 4.dp,
+            shadowElevation = if (showGlow) 2.dp else 3.dp,
             modifier = Modifier.padding(1.dp),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (compact) 10.dp else 13.dp,
+                    vertical = if (compact) 5.dp else 7.dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -295,7 +307,7 @@ private fun GeminiStatusPill(
                     contentDescription = null,
                     tint = if (showGlow) Color(0xFF7B88FF) else MaterialTheme.colorScheme.primary,
                     modifier = Modifier
-                        .size(16.dp)
+                        .size(if (compact) 14.dp else 15.dp)
                         .graphicsLayer {
                             if (showGlow) {
                                 scaleX = sparkleScale
@@ -303,17 +315,17 @@ private fun GeminiStatusPill(
                             }
                         },
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
                 Text(
                     text = statusLabel,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (showReturnHint) {
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = "双击返回",
                         style = MaterialTheme.typography.labelSmall,

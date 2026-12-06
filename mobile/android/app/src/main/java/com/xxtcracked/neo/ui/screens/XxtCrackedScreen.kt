@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -21,11 +22,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Computer
@@ -58,6 +62,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,9 +77,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -89,11 +99,16 @@ import com.xxtcracked.neo.runtime.PythonBackendManager
 import com.xxtcracked.neo.ui.components.AppTab
 import com.xxtcracked.neo.ui.components.BingMapPickerSheet
 import com.xxtcracked.neo.ui.components.CliPluginInstallDialog
+import com.xxtcracked.neo.ui.components.GeminiStatusPill
 import com.xxtcracked.neo.ui.components.NativeCameraQrOverlay
 import com.xxtcracked.neo.ui.components.OAuthWebViewDialog
+import com.xxtcracked.neo.ui.components.compactPillLabel
+import com.xxtcracked.neo.ui.components.shouldShowGeminiGlow
 import com.xxtcracked.neo.ui.screens.study_v2.StudyV2Route
 import com.xxtcracked.neo.ui.screens.study_v2.StudyWorkspaceV2Content
 import com.xxtcracked.neo.ui.screens.study_v2.rememberStudyV2StateHolder
+import com.xxtcracked.neo.ui.theme.AndroidUiStyle
+import com.xxtcracked.neo.ui.theme.LocalAndroidUiStyle
 import com.xxtcracked.neo.ui.theme.Material3WebInjector
 import com.xxtcracked.neo.ui.theme.NeoMotion
 import com.xxtcracked.neo.webview.ChaoxingBrowserMode
@@ -181,12 +196,13 @@ fun XxtCrackedScreen(
     }
 
     val returnToTask: () -> Unit = {
+        studyConsoleExpanded = false
         selectTab(AppTab.STUDY)
         if (studyV2State.route !is StudyV2Route.WebPage) {
             studyV2State.resumeLastWebPage()
         }
     }
-    val onReturnToTask = returnToTask.takeIf { !webModalOpen && (liveState.running || liveState.needsAttention) }
+    val onReturnToTask = returnToTask.takeIf { !webModalOpen }
     val latestReturnToTask by rememberUpdatedState(onReturnToTask)
 
     // Account switch flow:
@@ -252,12 +268,14 @@ fun XxtCrackedScreen(
 
     val colorScheme = MaterialTheme.colorScheme
     val isDark = isSystemInDarkTheme()
+    val uiStyle = LocalAndroidUiStyle.current
+    val effectiveDark = if (uiStyle == AndroidUiStyle.OLED) true else isDark
     val fontScale = LocalDensity.current.fontScale
     LaunchedEffect(colorScheme.primary) {
         PythonBackendManager.chaoxingController?.setChapterAccentColor(colorScheme.primary.toArgb())
     }
-    val m3SkinJs = remember(colorScheme, isDark, fontScale) {
-        Material3WebInjector.buildExpressiveSkinJs(colorScheme, isDark, fontScale)
+    val m3SkinJs = remember(colorScheme, effectiveDark, fontScale, uiStyle) {
+        Material3WebInjector.buildExpressiveSkinJs(colorScheme, effectiveDark, fontScale, uiStyle)
     }
 
     val topBar: @Composable () -> Unit = {
@@ -273,7 +291,62 @@ fun XxtCrackedScreen(
             overflowExpanded = false
         }
 
-        TopAppBar(
+        val isOnTaskPage = activeTab == AppTab.STUDY && v2Route is StudyV2Route.WebPage
+        val isPostSolveBanner = liveState.stage == "pending_submit" || liveState.stage == "submitted"
+        val topPillLabel = liveState.compactPillLabel()
+        val hasActiveTaskPill = !onboardingFullscreen && (liveState.running || liveState.needsAttention || isPostSolveBanner) && topPillLabel.isNotBlank()
+        val showCenteredTopBarPill = hasActiveTaskPill && !isOnTaskPage
+        val density = LocalDensity.current
+        val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
+        val rightActionsReserveDp = if (actionMode == 3) 96.dp else 48.dp
+        val pillMaxWidthDp = (screenWidthDp / 2f - rightActionsReserveDp).coerceIn(76.dp, 168.dp)
+
+        var topBarWidthPx by remember { mutableStateOf(0) }
+        var pillWidthPx by remember { mutableStateOf(0) }
+        var awayPillBounds by remember { mutableStateOf<Rect?>(null) }
+        val activeAwayBounds = awayPillBounds.takeIf { hasActiveTaskPill }
+        DisposableEffect(activeAwayBounds) {
+            onRegisterGhostPillHandler(activeAwayBounds) {
+                latestReturnToTask?.invoke()
+            }
+            onDispose {
+                onRegisterGhostPillHandler(null) {}
+            }
+        }
+
+        val rightReservePx = with(density) { (rightActionsReserveDp + 6.dp).toPx() }
+        val targetPillX = if (topBarWidthPx > 0 && pillWidthPx > 0) {
+            if (isOnTaskPage) {
+                // Right-aligned next to right icons, clamped so left edge stops at screen centerline (50%)
+                (topBarWidthPx - rightReservePx - pillWidthPx).coerceAtLeast(topBarWidthPx / 2f)
+            } else {
+                // Horizontally centered at the exact same TopAppBar height
+                ((topBarWidthPx - pillWidthPx) / 2f).coerceAtLeast(0f)
+            }
+        } else {
+            0f
+        }
+        val animatedPillX by animateFloatAsState(
+            targetValue = targetPillX,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+            label = "topBarPillSlideX",
+        )
+        val inlineSpacerWidthDp by animateDpAsState(
+            targetValue = if (isOnTaskPage && hasActiveTaskPill && pillWidthPx > 0) {
+                with(density) { pillWidthPx.toDp() } + 8.dp
+            } else {
+                0.dp
+            },
+            animationSpec = spring(dampingRatio = 0.85f, stiffness = 380f),
+            label = "topBarTitleReserveWidth",
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { topBarWidthPx = it.width },
+        ) {
+            TopAppBar(
             navigationIcon = {
                 val showBack = activeTab == AppTab.STUDY && v2Route !is StudyV2Route.Home
                 AnimatedVisibility(
@@ -307,40 +380,49 @@ fun XxtCrackedScreen(
                 } else {
                     ""
                 }
-                AnimatedContent(
-                    targetState = titleText to subtitleText,
-                    transitionSpec = {
-                        fadeIn(
-                            tween(
-                                durationMillis = NeoMotion.DURATION_SHORT_3,
-                                easing = NeoMotion.StandardEasing,
-                            ),
-                        ) togetherWith fadeOut(
-                            tween(
-                                durationMillis = NeoMotion.DURATION_SHORT_3,
-                                easing = NeoMotion.StandardEasing,
-                            ),
-                        )
-                    },
-                    contentAlignment = Alignment.CenterStart,
-                    label = "topAppBarTitleCrossfade",
-                ) { (title, subtitle) ->
-                    Column {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (subtitle.isNotBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    AnimatedContent(
+                        targetState = titleText to subtitleText,
+                        transitionSpec = {
+                            fadeIn(
+                                tween(
+                                    durationMillis = NeoMotion.DURATION_SHORT_3,
+                                    easing = NeoMotion.StandardEasing,
+                                ),
+                            ) togetherWith fadeOut(
+                                tween(
+                                    durationMillis = NeoMotion.DURATION_SHORT_3,
+                                    easing = NeoMotion.StandardEasing,
+                                ),
+                            )
+                        },
+                        contentAlignment = Alignment.CenterStart,
+                        label = "topAppBarTitleCrossfade",
+                        modifier = Modifier.weight(1f),
+                    ) { (title, subtitle) ->
+                        Column {
                             Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                text = title,
+                                style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (subtitle.isNotBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                    }
+                    if (inlineSpacerWidthDp > 0.dp) {
+                        Spacer(modifier = Modifier.width(inlineSpacerWidthDp))
                     }
                 }
             },
@@ -468,6 +550,26 @@ fun XxtCrackedScreen(
                 }
             },
         )
+            // Single unified pill at fixed TopAppBar vertical height: smoothly slides between right-side (on task page) and center (away from task page)
+            AnimatedVisibility(
+                visible = hasActiveTaskPill,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(150)),
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .statusBarsPadding()
+                    .graphicsLayer { translationX = animatedPillX }
+                    .widthIn(max = pillMaxWidthDp)
+                    .onSizeChanged { pillWidthPx = it.width }
+                    .onGloballyPositioned { awayPillBounds = it.boundsInWindow() },
+            ) {
+                GeminiStatusPill(
+                    statusLabel = topPillLabel,
+                    showGlow = liveState.shouldShowGeminiGlow(),
+                    compact = true,
+                )
+            }
+        }
     }
 
     val mainBody: @Composable (Modifier) -> Unit = { bodyModifier ->

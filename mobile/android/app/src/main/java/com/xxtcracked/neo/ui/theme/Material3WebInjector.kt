@@ -30,21 +30,37 @@ object Material3WebInjector {
         colorScheme: ColorScheme,
         isDark: Boolean,
         fontScale: Float = 1.0f,
+        uiStyle: AndroidUiStyle = AndroidUiStyle.MATERIAL,
     ): String {
         val safeFontScale = fontScale.coerceIn(0.85f, 1.65f)
         val scaleStr = "%.3f".format(java.util.Locale.US, safeFontScale)
+        val cardRadius = when (uiStyle) {
+            AndroidUiStyle.MIUIX -> "18px"
+            AndroidUiStyle.OLED -> "20px"
+            AndroidUiStyle.MATERIAL -> "24px"
+        }
+        val cardBorder = when (uiStyle) {
+            AndroidUiStyle.OLED -> "1px solid ${colorScheme.outlineVariant.hex()}"
+            AndroidUiStyle.MIUIX -> "1px solid ${colorScheme.outlineVariant.hex()}"
+            AndroidUiStyle.MATERIAL -> "transparent"
+        }
+        val bgHex = when (uiStyle) {
+            AndroidUiStyle.OLED -> "#000000"
+            AndroidUiStyle.MIUIX -> colorScheme.background.hex()
+            AndroidUiStyle.MATERIAL -> colorScheme.surfaceContainerLow.hex()
+        }
         val css = """
             :root, :root[data-theme="dark"], :root[data-theme="light"] {
               --m3-fs: $scaleStr;
-              --bg: ${colorScheme.surfaceContainerLow.hex()} !important;
-              --header-bg: ${colorScheme.surfaceContainerLow.hex()} !important;
+              --bg: $bgHex !important;
+              --header-bg: $bgHex !important;
               --card: ${colorScheme.surfaceContainer.hex()} !important;
               --modal-bg: ${colorScheme.surfaceContainerHigh.hex()} !important;
               --flyout-bg: ${colorScheme.surfaceContainerHigh.hex()} !important;
               --input-bg: ${colorScheme.surfaceContainerHighest.hex()} !important;
               --log-bg: ${colorScheme.surface.hex()} !important;
               --border: ${colorScheme.outlineVariant.hex()} !important;
-              --card-border: transparent !important;
+              --card-border: $cardBorder !important;
               --card-highlight: none !important;
               --text: ${colorScheme.onSurface.hex()} !important;
               --muted: ${colorScheme.onSurfaceVariant.hex()} !important;
@@ -56,7 +72,7 @@ object Material3WebInjector {
               --btn-bg: ${colorScheme.secondaryContainer.hex()} !important;
               --btn-hover: ${colorScheme.surfaceContainerHighest.hex()} !important;
               --danger: ${colorScheme.error.hex()} !important;
-              --radius: 24px !important;
+              --radius: $cardRadius !important;
 
               /* Google Material 3 Expressive Motion Tokens (replacing Windows 11 Fluent motion) */
               --ease-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1.0) !important;   /* M3 Emphasized Decelerate */
@@ -69,6 +85,20 @@ object Material3WebInjector {
               --dur-collapse: 350ms !important;
               --dur-entrance: 320ms !important;
             }
+
+            /* Hide Windows-only appearance/wallpaper cards on Android; reveal Android-exclusive style card */
+            #appearanceCard, #wallpaperCard {
+              display: none !important;
+            }
+            #androidThemeCard {
+              display: block !important;
+            }
+            ${if (uiStyle == AndroidUiStyle.OLED || uiStyle == AndroidUiStyle.MIUIX) """
+            .card, .ai-card {
+              border: 1px solid ${colorScheme.outlineVariant.hex()} !important;
+              box-shadow: none !important;
+            }
+            """ else ""}
 
             /* Replace Win11 keyframes with Material 3 Expressive Fade-Through & Spring Scale */
             @keyframes win11PageRefresh {

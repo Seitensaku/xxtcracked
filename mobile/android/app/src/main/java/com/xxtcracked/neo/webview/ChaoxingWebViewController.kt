@@ -638,11 +638,12 @@ class ChaoxingWebViewController(
                     val ch = (height * scaleY).toInt().coerceIn(20, (full.height - cy).coerceAtLeast(1))
 
                     val cropped = Bitmap.createBitmap(full, cx, cy, cw, ch)
-                    val cropBlank = cw < 60 || ch < 36 || looksBlank(cropped)
+                    val narrowClip = cw < (full.width * 0.25).toInt()
+                    val cropBlank = cw < 60 || ch < 36 || narrowClip || looksBlank(cropped)
                     val targetBmp = if (cropBlank) {
                         DebugLogExporter.recordAppEvent(
                             "WebView",
-                            "captureRectPng fallback->full (cropBlank) rect=(${x.toInt()},${y.toInt()},${width.toInt()}x${height.toInt()}) vw=${vw.toInt()} vh=${vh.toInt()} scroll=(${wv.scrollX},${wv.scrollY}) crop=($cx,$cy,${cw}x$ch) full=(${full.width}x${full.height})",
+                            "captureRectPng fallback->full (${if (narrowClip) "narrowClip" else "cropBlank"}) rect=(${x.toInt()},${y.toInt()},${width.toInt()}x${height.toInt()}) vw=${vw.toInt()} vh=${vh.toInt()} scroll=(${wv.scrollX},${wv.scrollY}) crop=($cx,$cy,${cw}x$ch) full=(${full.width}x${full.height})",
                         )
                         full
                     } else {

@@ -703,7 +703,7 @@ def install_android_cli_patch() -> None:
     import core.cli_manager as cm
     from core.config import (
         pick_random_agy_gemini_model,
-        rotate_agy_gemini_model_after_call,
+        save_config,
         set_cached_agy_models,
         split_agy_model_id,
     )
@@ -818,11 +818,7 @@ def install_android_cli_patch() -> None:
         if target == "agy":
             api_key = _extract_direct_gemini_api_key(config)
             if api_key:
-                try:
-                    return _gemini_rest_generate(api_key, prompt, config, images=images)
-                finally:
-                    if not (should_stop and should_stop()):
-                        rotate_agy_gemini_model_after_call(config)
+                return _gemini_rest_generate(api_key, prompt, config, images=images)
 
         disp = cm.CLI_DISPLAY_NAMES[target]
         bin_path = cm.resolve_cli_binary(
@@ -842,6 +838,10 @@ def install_android_cli_patch() -> None:
                     if picked_eff:
                         agy_effort = picked_eff
                         config["agy_effort"] = picked_eff
+                    try:
+                        save_config({"agy_model": agy_model, "agy_effort": agy_effort})
+                    except Exception:
+                        pass
                 args = ["--disable-slash-commands"]
                 if agy_model:
                     args.extend(["--model", agy_model])
@@ -853,11 +853,7 @@ def install_android_cli_patch() -> None:
                 timeout_sec = 240 if eff_for_timeout in ("high", "xhigh", "max") else 180
                 IMG_DIR.mkdir(parents=True, exist_ok=True)
                 cmd = _wrap_android_cli_cmd("agy", bin_path, args)
-                try:
-                    raw = _android_run_cli_hidden(cmd, timeout=timeout_sec, should_stop=should_stop, cwd=str(IMG_DIR))
-                finally:
-                    if not (should_stop and should_stop()):
-                        rotate_agy_gemini_model_after_call(config)
+                raw = _android_run_cli_hidden(cmd, timeout=timeout_sec, should_stop=should_stop, cwd=str(IMG_DIR))
                 try:
                     env_obj = json.loads(raw)
                     return env_obj.get("response", raw) if isinstance(env_obj, dict) else raw

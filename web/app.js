@@ -93,6 +93,28 @@ const API_PROVIDER_SPECS = {
     checkBtn: "btnCheckKimi",
     preferFlashOnCheck: false,
   },
+  custom: {
+    target: "custom",
+    providerName: "自定义 API",
+    displayName: "自定义 API",
+    baseUrlField: "custom_base_url",
+    keyField: "custom_api_key",
+    modelField: "custom_model",
+    effortField: "custom_reasoning_effort",
+    visionField: "custom_vision",
+    presetKey: "custom_models",
+    defaultModel: "",
+    baseUrlEl: "cfgCustomBaseUrl",
+    keyEl: "cfgCustomKey",
+    modelEl: "cfgCustomModel",
+    effortEl: "cfgCustomEffort",
+    visionEl: "cfgCustomVision",
+    summaryEl: "summaryCustom",
+    statusEl: "statusCustom",
+    refreshBtn: "btnRefreshCustom",
+    checkBtn: "btnCheckCustom",
+    preferFlashOnCheck: false,
+  },
 };
 
 const API_PROVIDER_TARGETS = Object.keys(API_PROVIDER_SPECS);
@@ -109,10 +131,10 @@ const state = {
   bootstrapped: false,
   config: {},
   presets: {},
-  apiModels: { deepseek: [], qwen: [], zhipu: [], doubao: [], kimi: [] },
-  checkingApi: { deepseek: false, qwen: false, zhipu: false, doubao: false, kimi: false },
-  lastCheckedApiKey: { deepseek: "", qwen: "", zhipu: "", doubao: "", kimi: "" },
-  apiAutoCheckTimer: { deepseek: null, qwen: null, zhipu: null, doubao: null, kimi: null },
+  apiModels: { deepseek: [], qwen: [], zhipu: [], doubao: [], kimi: [], custom: [] },
+  checkingApi: { deepseek: false, qwen: false, zhipu: false, doubao: false, kimi: false, custom: false },
+  lastCheckedApiKey: { deepseek: "", qwen: "", zhipu: "", doubao: "", kimi: "", custom: "" },
+  apiAutoCheckTimer: { deepseek: null, qwen: null, zhipu: null, doubao: null, kimi: null, custom: null },
   agyOrder: [],
   agyGroups: {},
   portableClis: {},
@@ -407,11 +429,21 @@ function populateApiModelSelect(target, models, selectedModel) {
   state.apiModels[target] = uniq;
   const selEl = $(spec.modelEl);
   if (selEl) {
-    populateSelect(
-      selEl,
-      uniq.map((m) => ({ value: m, label: m })),
-      sel || spec.defaultModel
-    );
+    if (selEl.tagName === "INPUT") {
+      const dl = $("customModelDatalist");
+      if (dl) {
+        dl.innerHTML = uniq.map((m) => `<option value="${escapeHtml(m)}"></option>`).join("");
+      }
+      if (sel || !selEl.value) {
+        selEl.value = sel || spec.defaultModel || "";
+      }
+    } else {
+      populateSelect(
+        selEl,
+        uniq.map((m) => ({ value: m, label: m })),
+        sel || spec.defaultModel
+      );
+    }
   }
 }
 
@@ -421,6 +453,13 @@ function isProviderConfigured(providerName) {
     const spec = API_PROVIDER_SPECS[apiTarget];
     const domVal = $(spec.keyEl)?.value;
     const key = String(domVal !== undefined ? domVal : (state.config?.[spec.keyField] || "")).trim();
+    if (apiTarget === "custom") {
+      const baseDom = $(spec.baseUrlEl)?.value;
+      const baseUrl = String(baseDom !== undefined ? baseDom : (state.config?.[spec.baseUrlField] || "")).trim();
+      const modelDom = $(spec.modelEl)?.value;
+      const modelVal = String(modelDom !== undefined ? modelDom : (state.config?.[spec.modelField] || "")).trim();
+      return key.length > 0 && baseUrl.length > 0 && modelVal.length > 0;
+    }
     return key.length > 0;
   }
   const cliTarget = PROVIDER_NAME_TO_CLI_TARGET[providerName];
@@ -442,6 +481,7 @@ function getAvailableProviders() {
         "豆包 API",
         "Kimi API",
         "Claude Code (Claude)",
+        "自定义 API",
       ];
   return all.filter((p) => isProviderConfigured(p));
 }
@@ -828,9 +868,15 @@ function collectConfigFromForm() {
   };
   for (const t of API_PROVIDER_TARGETS) {
     const spec = API_PROVIDER_SPECS[t];
+    if (spec.baseUrlField && spec.baseUrlEl) {
+      next[spec.baseUrlField] = ($(spec.baseUrlEl)?.value || "").trim();
+    }
     next[spec.keyField] = ($(spec.keyEl)?.value || "").trim();
-    next[spec.modelField] = $(spec.modelEl)?.value || spec.defaultModel;
-    next[spec.effortField] = $(spec.effortEl)?.value || "medium";
+    next[spec.modelField] = ($(spec.modelEl)?.value || "").trim() || spec.defaultModel;
+    next[spec.effortField] = $(spec.effortEl)?.value || (t === "custom" ? "none" : "medium");
+    if (spec.visionField && spec.visionEl) {
+      next[spec.visionField] = Boolean($(spec.visionEl)?.checked);
+    }
   }
   // These settings have independent save endpoints; stale AI forms must not
   // overwrite a wallpaper or material selected while a request was in flight.
@@ -851,7 +897,13 @@ function applyConfigToUi(cfg) {
 
   for (const t of API_PROVIDER_TARGETS) {
     const spec = API_PROVIDER_SPECS[t];
+    if (spec.baseUrlField && spec.baseUrlEl && $(spec.baseUrlEl)) {
+      $(spec.baseUrlEl).value = cfg[spec.baseUrlField] || "";
+    }
     if ($(spec.keyEl)) $(spec.keyEl).value = cfg[spec.keyField] || "";
+    if (spec.visionField && spec.visionEl && $(spec.visionEl)) {
+      $(spec.visionEl).checked = cfg[spec.visionField] !== false;
+    }
     const liveModels = state.apiModels[t] || [];
     const presetModels = state.presets[spec.presetKey] || [];
     populateApiModelSelect(
@@ -860,7 +912,8 @@ function applyConfigToUi(cfg) {
       cfg[spec.modelField] || spec.defaultModel
     );
     const curEff = cfg[spec.effortField];
-    const validEff = apiEffOpts.some((o) => o.value === curEff) ? curEff : defaultEff;
+    const fallbackEff = t === "custom" ? "none" : defaultEff;
+    const validEff = apiEffOpts.some((o) => o.value === curEff) ? curEff : fallbackEff;
     if ($(spec.effortEl)) $(spec.effortEl).value = validEff;
   }
 
@@ -1091,6 +1144,13 @@ async function checkApiProviderStatus(target, { preferFlash = false, silent = fa
   const spec = API_PROVIDER_SPECS[target];
   if (!spec) return null;
   const key = ($(spec.keyEl)?.value || "").trim();
+  const baseUrl = spec.baseUrlEl ? ($(spec.baseUrlEl)?.value || "").trim() : "";
+  if (target === "custom" && !baseUrl) {
+    state.lastCheckedApiKey[target] = "";
+    updateApiStatusLabel(target, false, "请先填写自定义 API 地址（Base URL，例如 https://api.openai.com/v1）");
+    refreshAvailableProviderSelects({ syncConfig: false });
+    return null;
+  }
   if (!key) {
     state.lastCheckedApiKey[target] = "";
     updateApiStatusLabel(target, false, "未填写 API Key（输入后将自动检测连接并拉取可用模型）");
@@ -1123,7 +1183,8 @@ async function checkApiProviderStatus(target, { preferFlash = false, silent = fa
       {
         target,
         api_key: key,
-        model: $(spec.modelEl)?.value || state.config[spec.modelField] || "",
+        base_url: baseUrl || undefined,
+        model: ($(spec.modelEl)?.value || "").trim() || state.config[spec.modelField] || "",
       },
       ac.signal
     );
@@ -1394,8 +1455,8 @@ function bindEvents() {
     });
   });
 
-  // Settings collapsible sub-page cards (accordion: "添加新账号" and all AI engine cards mutually collapse each other)
-  const AI_ENGINE_CARD_KEYS = new Set(["account-add", "deepseek", "agy", "codex", "qwen", "zhipu", "doubao", "kimi", "claude"]);
+  // Settings collapsible sub-page cards (accordion: "添加新账号", "界面风格" and all AI engine cards mutually collapse each other)
+  const AI_ENGINE_CARD_KEYS = new Set(["account-add", "android-theme", "deepseek", "agy", "codex", "qwen", "zhipu", "doubao", "kimi", "claude", "custom"]);
   document.querySelectorAll("[data-ai-toggle]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const card = btn.closest(".ai-card");
@@ -1417,6 +1478,55 @@ function bindEvents() {
       }
     });
   });
+
+  // Android-exclusive UI style switcher (Material Design / Miuix / OLED)
+  (function initAndroidThemeStyleCard() {
+    const STYLE_LABELS = {
+      material: "Material Design",
+      miuix: "Miuix",
+      oled: "OLED",
+    };
+    const applyAndroidStyleUi = (styleKey) => {
+      const k = STYLE_LABELS[styleKey] ? styleKey : "material";
+      document.querySelectorAll("[data-android-style]").forEach((b) => {
+        const active = b.dataset.androidStyle === k;
+        b.setAttribute("aria-pressed", String(active));
+        b.classList.toggle("is-active", active);
+      });
+      const sumEl = $("summaryAndroidTheme");
+      if (sumEl) sumEl.textContent = STYLE_LABELS[k];
+    };
+    try {
+      if (window.AndroidThemeBridge && typeof window.AndroidThemeBridge.getStyle === "function") {
+        applyAndroidStyleUi(String(window.AndroidThemeBridge.getStyle() || "material"));
+      }
+    } catch (_) {}
+    document.querySelectorAll("[data-android-style]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const nextStyle = btn.dataset.androidStyle || "material";
+        applyAndroidStyleUi(nextStyle);
+        try {
+          if (window.AndroidThemeBridge && typeof window.AndroidThemeBridge.setStyle === "function") {
+            window.AndroidThemeBridge.setStyle(nextStyle);
+          }
+        } catch (_) {}
+      });
+    });
+  })();
+
+  // Custom OpenAI-compatible API extra inputs auto-save
+  ["cfgCustomBaseUrl", "cfgCustomModel"].forEach((id) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("change", () => {
+      refreshAvailableProviderSelects({ syncConfig: false });
+      saveConfigQuiet(false);
+    });
+  });
+  const chkCustomVision = $("cfgCustomVision");
+  if (chkCustomVision) {
+    chkCustomVision.addEventListener("change", () => saveConfigQuiet(false));
+  }
 
   // Password visibility reveal toggle (Windows-style eye button)
   document.querySelectorAll("[data-pwd-toggle]").forEach((btn) => {

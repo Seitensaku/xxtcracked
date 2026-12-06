@@ -48,7 +48,7 @@ class StudyLiveUpdateService : Service() {
                         shortCriticalText = if (nextPaused) "已暂停" else "运行中",
                     )
                 )
-                return START_STICKY
+                return START_NOT_STICKY
             }
 
             ACTION_STOP_TASK -> {
@@ -61,7 +61,7 @@ class StudyLiveUpdateService : Service() {
                     )
                 )
                 releaseWakeLock()
-                return START_STICKY
+                return START_NOT_STICKY
             }
 
             ACTION_SHUTDOWN -> {
@@ -90,13 +90,17 @@ class StudyLiveUpdateService : Service() {
                 updateNotification(state)
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Keep foreground Live Update notification & WebView alive when the user swipes the app away
-        PythonBackendManager.chaoxingController?.keepAliveInBackground()
-        updateNotification(PythonBackendManager.liveState.value)
+        // When the user swipes/clears the app from Recents, stop tasks and dismiss the Live Update notification cleanly
+        PythonBackendManager.stopCurrentTask()
+        releaseWakeLock()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+        isInForeground = false
+        stopSelf()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -369,6 +373,8 @@ class StudyLiveUpdateService : Service() {
 
     override fun onDestroy() {
         releaseWakeLock()
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        runCatching { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
         isInForeground = false
         super.onDestroy()
     }
