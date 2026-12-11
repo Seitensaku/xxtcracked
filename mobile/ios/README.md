@@ -1,6 +1,6 @@
 # 超星助手 iOS
 
-原生 SwiftUI 工作台，目标为 iOS 和 iPadOS 26。底栏、账号设置、目录、控制台及签到使用系统组件。学习通网站本身由 `WKWebView` 显示。课程、签到和答题复用内嵌 Python；AI 设置可配置 DeepSeek、千问、智谱、豆包和 Kimi API，当前引擎在控制台切换。
+原生 SwiftUI 工作台，目标为 iOS 和 iPadOS 26。底栏、账号设置、目录、控制台及签到使用系统组件。学习通网站本身由 `WKWebView` 显示。课程、签到和答题复用内嵌 Python；AI 设置可配置 DeepSeek、千问、智谱、豆包和 Kimi API。在设置中选择模型会同时激活对应引擎，也可在控制台切换引擎。
 
 ## 构建
 

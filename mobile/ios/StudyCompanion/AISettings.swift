@@ -5,11 +5,25 @@ enum AIProvider: String, CaseIterable, Identifiable {
     case deepseek, qwen, zhipu, doubao, kimi
 
     var id: Self { self }
+    static let activePreference = "ai.provider"
     static var active: Self {
-        Self(rawValue: UserDefaults.standard.string(forKey: "ai.provider") ?? "") ?? .deepseek
+        Self(rawValue: UserDefaults.standard.string(forKey: activePreference) ?? "") ?? .deepseek
     }
-    var modelPreference: String { "ai.model.\(rawValue)" }
+    private var modelPreference: String { "ai.model.\(rawValue)" }
+    private var modelsPreference: String { "ai.models.\(rawValue)" }
     var savedModel: String { UserDefaults.standard.string(forKey: modelPreference) ?? "" }
+    var cachedModels: [String] { UserDefaults.standard.stringArray(forKey: modelsPreference) ?? [] }
+
+    func cacheModels(_ models: [String]) {
+        UserDefaults.standard.set(models, forKey: modelsPreference)
+    }
+
+    func selectModel(_ id: String) {
+        guard !id.isEmpty else { return }
+        UserDefaults.standard.set(id, forKey: modelPreference)
+        UserDefaults.standard.set(rawValue, forKey: Self.activePreference)
+    }
+
     var effortPreference: String { "ai.effort.\(rawValue)" }
     var savedEffort: String { UserDefaults.standard.string(forKey: effortPreference) ?? "medium" }
     var title: String {
@@ -25,7 +39,11 @@ enum AIProvider: String, CaseIterable, Identifiable {
     private var secret: StudyKeychain { StudyKeychain(service: "StudyCompanion.AI", account: rawValue) }
     func readKey() throws -> String { try secret.read() }
     func saveKey(_ key: String) throws { try secret.save(key) }
-    func removeKey() throws { try secret.remove() }
+    func removeKey() throws {
+        try secret.remove()
+        UserDefaults.standard.removeObject(forKey: modelPreference)
+        UserDefaults.standard.removeObject(forKey: modelsPreference)
+    }
 }
 
 private struct StudyKeychain {
@@ -107,6 +125,11 @@ private struct AIStatus: Decodable, Sendable {
     let recommended_model: String
 }
 
+private struct AIModelPresets: Decodable, Sendable {
+    let models: [String]
+    let defaultModel: String
+}
+
 struct AISettings: View {
     @ObservedObject var workspace: StudyWorkspaceModel
     let openLogin: () -> Void
@@ -127,8 +150,9 @@ struct AISettings: View {
                     }
                 }
             }
-            .navigationTitle("账号与 AI")
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .contentMargins(.bottom, 8, for: .scrollContent)
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $editing, onDismiss: {
                 if let account = pendingSwitch {
                     pendingSwitch = nil
@@ -163,7 +187,7 @@ struct AISettings: View {
     }
 
     private var accountSection: some View {
-        Section("学习通账号配置") {
+        Section {
             LabeledContent("登录状态", value: workspace.account == nil ? "未登录" : "已登录")
             if workspace.switchingAccount { ProgressView("正在切换账号…") }
             ForEach(workspace.savedAccounts) { account in
@@ -192,6 +216,8 @@ struct AISettings: View {
             }
             Button("添加新账号") { editing = AccountEditor(account: nil) }
             if workspace.account == nil { Button("在官方网页登录", action: openLogin) }
+        } header: {
+            ScrollPageSectionHeader(title: "设置", section: "学习通账号配置")
         }
         .disabled(workspace.switchingAccount)
     }
@@ -254,11 +280,11 @@ private struct AIProviderSettings: View {
     @State private var hasSavedKey = false
     @State private var model = ""
     @State private var models: [String] = []
+    @State private var presets: AIModelPresets?
     @State private var message = ""
     @State private var checking = false
+    @State private var connectionCheck: Task<Void, Never>?
     @State private var effort = "medium"
-
-    private var modelPreference: String { provider.modelPreference }
 
     var body: some View {
         Form {
@@ -266,7 +292,7 @@ private struct AIProviderSettings: View {
                 SecureField(hasSavedKey ? "已保存，可输入新密钥" : "填写 API Key", text: $newKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                Button("保存并检测连接") { Task { await check() } }
+                Button("保存并检测连接") { connectionCheck = Task { await check() } }
                     .disabled(checking || (!hasSavedKey && newKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
                 if hasSavedKey {
                     Button("移除 API Key", role: .destructive, action: removeKey).disabled(checking)
@@ -274,13 +300,12 @@ private struct AIProviderSettings: View {
                 if checking { ProgressView() }
                 if !message.isEmpty { Text(message).font(.footnote) }
             }
-            if !models.isEmpty {
-                Picker("模型", selection: $model) {
+            if hasSavedKey && !models.isEmpty {
+                Picker("模型", selection: Binding(get: { model }, set: selectModel)) {
                     ForEach(models, id: \.self) { Text($0).tag($0) }
                 }
-                .onChange(of: model) { _, value in UserDefaults.standard.set(value, forKey: modelPreference) }
-            } else if !model.isEmpty {
-                LabeledContent("模型", value: model)
+                .accessibilityIdentifier("ai-model-picker")
+                .disabled(checking)
             }
             Picker("思考深度", selection: $effort) {
                 Text("关闭").tag("none")
@@ -294,12 +319,41 @@ private struct AIProviderSettings: View {
         .navigationTitle(provider.title)
         .toolbarVisibility(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .onDisappear { connectionCheck?.cancel() }
         .task {
-            model = UserDefaults.standard.string(forKey: modelPreference) ?? ""
             effort = provider.savedEffort
-            do { hasSavedKey = try !provider.readKey().isEmpty }
-            catch { message = error.localizedDescription }
+            do {
+                hasSavedKey = try !provider.readKey().isEmpty
+                restoreModels()
+                presets = try await StudyBackend.call(
+                    StudyRequest(operation: "ai_model_presets", provider: provider.rawValue),
+                    as: AIModelPresets.self
+                )
+                if !Task.isCancelled && !checking { restoreModels() }
+            } catch {
+                if !Task.isCancelled && models.isEmpty { message = error.localizedDescription }
+            }
         }
+    }
+
+    private func restoreModels() {
+        guard hasSavedKey else { return }
+        let cached = provider.cachedModels
+        models = cached.isEmpty ? (presets?.models ?? []) : cached
+        let saved = provider.savedModel
+        if !saved.isEmpty && !models.contains(saved) { models.insert(saved, at: 0) }
+        if !saved.isEmpty {
+            model = saved
+        } else if let defaultModel = presets?.defaultModel, models.contains(defaultModel) {
+            model = defaultModel
+        } else {
+            model = models.first ?? ""
+        }
+    }
+
+    private func selectModel(_ id: String) {
+        model = id
+        provider.selectModel(id)
     }
 
     private func removeKey() {
@@ -310,7 +364,6 @@ private struct AIProviderSettings: View {
             model = ""
             models = []
             message = ""
-            UserDefaults.standard.removeObject(forKey: modelPreference)
         } catch {
             message = error.localizedDescription
         }
@@ -327,24 +380,32 @@ private struct AIProviderSettings: View {
                 try provider.saveKey(replacement)
                 hasSavedKey = true
                 newKey = ""
+                restoreModels()
             }
             let key = try provider.readKey()
             let result = try await StudyBackend.call(
                 StudyRequest(operation: "ai_status", provider: provider.rawValue, key: key, model: model),
                 as: AIStatus.self
             )
+            guard !Task.isCancelled else { return }
             message = result.message
             if result.connected {
-                models = result.models
-                if !models.contains(model) {
-                    model = models.contains(result.recommended_model) ? result.recommended_model : (models.first ?? "")
+                var seen = Set<String>()
+                models = result.models.filter { !$0.isEmpty && seen.insert($0).inserted }
+                provider.cacheModels(models)
+                let saved = provider.savedModel
+                if models.contains(saved) {
+                    selectModel(saved)
+                } else if models.contains(result.recommended_model) {
+                    selectModel(result.recommended_model)
+                } else if let first = models.first {
+                    selectModel(first)
+                } else {
+                    restoreModels()
                 }
-                UserDefaults.standard.set(model, forKey: modelPreference)
-            } else {
-                models = []
             }
         } catch {
-            message = error.localizedDescription
+            if !Task.isCancelled { message = error.localizedDescription }
         }
     }
 }

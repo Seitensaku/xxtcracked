@@ -13,8 +13,12 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
+import stat
 import subprocess
+import sys
+import tarfile
 import threading
 import time
 import urllib.request
@@ -244,8 +248,14 @@ def find_system_cli_binary(target: str) -> str | None:
     else:
         candidates = [
             home / ".local" / "bin" / target,
+            Path("/opt/homebrew/bin") / target,
             Path("/usr/local/bin") / target,
+            home / ".npm-global" / "bin" / target,
         ]
+        if target == "claude":
+            candidates.append(home / ".claude" / "local" / "claude")
+        elif target == "codex":
+            candidates.append(Path("/Applications/Codex.app/Contents/Resources/codex"))
 
     for fb in candidates:
         if fb.exists():
@@ -650,7 +660,19 @@ def check_cli_status(
 
 
 def _terminate_processes_under_dir(target_dir: Path) -> None:
-    """Windows-only: terminate processes whose executable resides inside target_dir (never touches system CLIs)."""
+    """Terminate processes whose executable resides inside target_dir (never touches system CLIs)."""
+    if sys.platform == "darwin":
+        try:
+            prefix = str(target_dir.resolve())
+            subprocess.run(
+                ["pkill", "-f", prefix],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=4,
+            )
+        except Exception:
+            pass
+        return
     if os.name != "nt":
         return
     norm_prefix = str(target_dir.resolve()).lower().rstrip("\\") + "\\"
@@ -738,8 +760,8 @@ class CLIInstallManager:
         target = (target or "").strip().lower()
         if target not in CLI_DISPLAY_NAMES:
             return False, f"不支持的下载目标: {target}"
-        if os.name != "nt":
-            return False, "当前一键按需下载仅提供 Windows 预编译版本；其他平台请手动安装后在路径栏填写。"
+        if os.name != "nt" and sys.platform != "darwin":
+            return False, "当前一键按需下载仅提供 Windows / macOS 预编译版本；其他平台请手动安装后在路径栏填写。"
         with self._lock:
             if self._running.get(target):
                 return False, f"{target} 正在下载中，请稍候。"
@@ -809,16 +831,67 @@ class CLIInstallManager:
                             self._emit(target, "downloading", -1, f"已下载 {dl_mb:.1f} MB ...")
         return hasher.hexdigest().lower() if hasher else ""
 
+    def _extract_tar_binary(
+        self,
+        archive_path: Path,
+        dest_exe: Path,
+        expected_names: set[str],
+    ) -> None:
+        """Extract the primary CLI executable from a macOS .tar.gz archive safely."""
+        aux_words = ("exec-server", "app-server", "sandbox", "proxy", "runner", "code-mode")
+        with tarfile.open(archive_path, "r:*") as tf:
+            file_members = [m for m in tf.getmembers() if m.isfile() and m.size > 0]
+            if not file_members:
+                raise RuntimeError("压缩包中未找到可执行文件")
+            picked = next(
+                (m for m in file_members if Path(m.name).name.lower() in expected_names),
+                None,
+            )
+            if picked is None:
+                primary = [
+                    m for m in file_members
+                    if not any(w in Path(m.name).name.lower() for w in aux_words)
+                    and not Path(m.name).name.lower().endswith((".txt", ".md", ".json", ".plist"))
+                ]
+                picked = max(primary or file_members, key=lambda m: m.size)
+            src_f = tf.extractfile(picked)
+            if src_f is None:
+                raise RuntimeError(f"无法读取压缩包内的文件: {picked.name}")
+            tmp_exe = dest_exe.parent / f"{dest_exe.name}.extract.tmp"
+            with src_f, open(tmp_exe, "wb") as out_f:
+                shutil.copyfileobj(src_f, out_f)
+            os.replace(tmp_exe, dest_exe)
+
+    @staticmethod
+    def _finalize_macos_binary(dest_exe: Path) -> None:
+        """Mark executable (+x) and clear macOS quarantine attribute so Gatekeeper does not block it."""
+        try:
+            st = dest_exe.stat()
+            dest_exe.chmod(st.st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        except Exception:
+            pass
+        if sys.platform == "darwin":
+            try:
+                subprocess.run(
+                    ["xattr", "-d", "com.apple.quarantine", str(dest_exe)],
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    timeout=5,
+                )
+            except Exception:
+                pass
+
     def _run_install(self, target: str) -> None:
         dest_exe = get_portable_cli_path(target)
         dest_dir = dest_exe.parent
         dest_dir.mkdir(parents=True, exist_ok=True)
         temp_part = dest_dir / f"{target}.download.part"
-        arm64 = is_arm64_windows()
+        is_mac = sys.platform == "darwin"
+        arm64 = True if is_mac else is_arm64_windows()
 
         try:
             if target == "agy":
-                plat = "windows_arm64" if arm64 else "windows_amd64"
+                plat = "darwin_arm64" if is_mac else ("windows_arm64" if arm64 else "windows_amd64")
                 manifest_url = f"https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{plat}.json"
                 self._emit(target, "manifest", 0, f"正在获取 agy 官方版本清单 ({plat})...")
                 manifest = json.loads(self._fetch_text(manifest_url))
@@ -828,15 +901,22 @@ class CLIInstallManager:
                 actual_sha512 = self._download(target, dl_url, temp_part, hash_algo="sha512")
                 if expected_sha512 and actual_sha512 != expected_sha512:
                     raise RuntimeError("SHA512 校验失败，请重试。")
-                os.replace(temp_part, dest_exe)
-                msg = f"Antigravity (Gemini) v{version} 已安装到 tools\\agy\\agy.exe"
+                if is_mac and dl_url.lower().endswith((".tar.gz", ".tgz")):
+                    self._emit(target, "extracting", 99, "下载完成，正在解压 agy...")
+                    self._extract_tar_binary(temp_part, dest_exe, {"agy", "antigravity"})
+                    self._finalize_macos_binary(dest_exe)
+                else:
+                    os.replace(temp_part, dest_exe)
+                    if is_mac:
+                        self._finalize_macos_binary(dest_exe)
+                msg = f"Antigravity (Gemini) v{version} 已安装到 {dest_exe}"
                 event_bus.emit_log(msg)
                 self._emit(target, "done", 100, msg, done=True, ok=True)
 
             elif target == "claude":
-                plat = "win32-arm64" if arm64 else "win32-x64"
+                plat = "darwin-arm64" if is_mac else ("win32-arm64" if arm64 else "win32-x64")
                 base_url = "https://downloads.claude.ai/claude-code-releases"
-                self._emit(target, "manifest", 0, "正在获取 Claude Code 最新版本清单...")
+                self._emit(target, "manifest", 0, f"正在获取 Claude Code 最新版本清单 ({plat})...")
                 version = self._fetch_text(f"{base_url}/latest").strip()
                 manifest = json.loads(self._fetch_text(f"{base_url}/{version}/manifest.json"))
                 plat_info = (manifest.get("platforms") or {}).get(plat)
@@ -844,20 +924,26 @@ class CLIInstallManager:
                     raise RuntimeError(f"官方清单中未找到平台 {plat}")
                 expected_sha256 = (plat_info.get("checksum") or "").strip().lower()
                 expected_size = int(plat_info.get("size") or 0)
-                binary_name = plat_info.get("binary") or "claude.exe"
+                binary_name = plat_info.get("binary") or ("claude" if is_mac else "claude.exe")
                 dl_url = f"{base_url}/{version}/{plat}/{binary_name}"
                 actual_sha256 = self._download(target, dl_url, temp_part, hash_algo="sha256", expected_total=expected_size)
                 if expected_sha256 and actual_sha256 != expected_sha256:
                     raise RuntimeError("SHA256 校验失败，请重试。")
                 os.replace(temp_part, dest_exe)
-                msg = f"Claude Code v{version} 已安装到 tools\\claude\\claude.exe"
+                if is_mac:
+                    self._finalize_macos_binary(dest_exe)
+                msg = f"Claude Code v{version} 已安装到 {dest_exe}"
                 event_bus.emit_log(msg)
                 self._emit(target, "done", 100, msg, done=True, ok=True)
 
             elif target == "codex":
-                triple = "aarch64-pc-windows-msvc" if arm64 else "x86_64-pc-windows-msvc"
-                asset_name = f"codex-{triple}.exe.zip"
-                self._emit(target, "manifest", 0, "正在查询 OpenAI Codex CLI 官方发布...")
+                if is_mac:
+                    triple = "aarch64-apple-darwin"
+                    asset_name = f"codex-{triple}.tar.gz"
+                else:
+                    triple = "aarch64-pc-windows-msvc" if arm64 else "x86_64-pc-windows-msvc"
+                    asset_name = f"codex-{triple}.exe.zip"
+                self._emit(target, "manifest", 0, f"正在查询 OpenAI Codex CLI 官方发布 ({triple})...")
                 rel = json.loads(self._fetch_text("https://api.github.com/repos/openai/codex/releases/latest"))
                 tag = rel.get("tag_name", "latest")
                 asset = next((a for a in rel.get("assets", []) if a.get("name") == asset_name), None)
@@ -866,29 +952,33 @@ class CLIInstallManager:
                 dl_url = asset["browser_download_url"]
                 expected_size = int(asset.get("size") or 0)
                 self._download(target, dl_url, temp_part, expected_total=expected_size)
-                self._emit(target, "extracting", 99, "下载完成，正在解压 codex.exe...")
-                with zipfile.ZipFile(temp_part, "r") as zf:
-                    exe_infos = [info for info in zf.infolist() if info.filename.lower().endswith(".exe")]
-                    if not exe_infos:
-                        raise RuntimeError("压缩包中未找到 .exe 文件")
-                    # 精准挑选主程序 codex.exe / codex-<triple>.exe，排除 exec-server / sandbox / proxy 等辅助程序
-                    expected_exact = {f"codex-{triple}.exe", "codex.exe"}
-                    picked = next(
-                        (i for i in exe_infos if Path(i.filename).name.lower() in expected_exact),
-                        None,
-                    )
-                    if picked is None:
-                        aux_words = ("exec-server", "app-server", "sandbox", "proxy", "runner", "code-mode")
-                        primary = [
-                            i for i in exe_infos
-                            if not any(w in Path(i.filename).name.lower() for w in aux_words)
-                        ]
-                        picked = max(primary or exe_infos, key=lambda i: i.file_size)
-                    tmp_exe = dest_dir / "codex.extract.tmp"
-                    with zf.open(picked, "r") as src_f, open(tmp_exe, "wb") as out_f:
-                        shutil.copyfileobj(src_f, out_f)
-                    os.replace(tmp_exe, dest_exe)
-                msg = f"Codex CLI ({tag}) 已安装到 tools\\codex\\codex.exe"
+                if is_mac:
+                    self._emit(target, "extracting", 99, "下载完成，正在解压 codex...")
+                    self._extract_tar_binary(temp_part, dest_exe, {f"codex-{triple}", "codex"})
+                    self._finalize_macos_binary(dest_exe)
+                else:
+                    self._emit(target, "extracting", 99, "下载完成，正在解压 codex.exe...")
+                    with zipfile.ZipFile(temp_part, "r") as zf:
+                        exe_infos = [info for info in zf.infolist() if info.filename.lower().endswith(".exe")]
+                        if not exe_infos:
+                            raise RuntimeError("压缩包中未找到 .exe 文件")
+                        expected_exact = {f"codex-{triple}.exe", "codex.exe"}
+                        picked = next(
+                            (i for i in exe_infos if Path(i.filename).name.lower() in expected_exact),
+                            None,
+                        )
+                        if picked is None:
+                            aux_words = ("exec-server", "app-server", "sandbox", "proxy", "runner", "code-mode")
+                            primary = [
+                                i for i in exe_infos
+                                if not any(w in Path(i.filename).name.lower() for w in aux_words)
+                            ]
+                            picked = max(primary or exe_infos, key=lambda i: i.file_size)
+                        tmp_exe = dest_dir / "codex.extract.tmp"
+                        with zf.open(picked, "r") as src_f, open(tmp_exe, "wb") as out_f:
+                            shutil.copyfileobj(src_f, out_f)
+                        os.replace(tmp_exe, dest_exe)
+                msg = f"Codex CLI ({tag}) 已安装到 {dest_exe}"
                 event_bus.emit_log(msg)
                 self._emit(target, "done", 100, msg, done=True, ok=True)
         except Exception as e:
@@ -1086,6 +1176,14 @@ class CLIAuthSessionManager:
                 "已启动 agy 登录引导，请在打开的终端/浏览器中完成登录，软件将自动检测授权状态...",
             )
             self._emit("agy", "output", f"启动 agy 交互登录: {bin_path}")
+            if sys.platform == "darwin":
+                # macOS: open native Terminal.app to run interactive agy TUI login
+                cmd_str = shlex.quote(bin_path)
+                osa = f'tell application "Terminal"\nactivate\ndo script {json.dumps(cmd_str)}\nend tell'
+                subprocess.run(["osascript", "-e", osa], stdin=subprocess.DEVNULL, capture_output=True, timeout=10)
+                # Background _poll_authorization will detect login completion automatically
+                return
+
             popen_kwargs: dict[str, Any] = {}
             if os.name == "nt":
                 popen_kwargs["creationflags"] = subprocess.CREATE_NEW_CONSOLE

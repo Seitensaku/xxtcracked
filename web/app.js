@@ -167,6 +167,9 @@ function applyTheme(themeOrInfo) {
     const mode = themeOrInfo.theme === "dark" || themeOrInfo.theme === "light"
       ? themeOrInfo.theme
       : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    if (themeOrInfo.platform) {
+      root.dataset.platform = String(themeOrInfo.platform);
+    }
     root.dataset.theme = mode;
     root.dataset.mica = themeOrInfo.transparent ? "on" : "off";
     syncMaterialAppearance();
@@ -4630,10 +4633,14 @@ async function init() {
 
     const badgeMap = {
       windows_webview2: "Windows Edge WebView2",
+      macos_wkwebview: "macOS WKWebView",
       android_webview: "Android WebView",
       ios_wkwebview: "iOS WKWebView",
       web_only: "纯网页模式",
     };
+    if (data.platform === "macos_wkwebview") {
+      document.documentElement.dataset.platform = "macos";
+    }
     $("platformBadge").textContent = badgeMap[data.platform] || data.platform || "已连接";
     $("inputNavUrl").value = data.current_url || "";
 

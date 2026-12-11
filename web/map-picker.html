@@ -541,6 +541,8 @@
         });
         if (window.chrome && window.chrome.webview) {
           window.chrome.webview.postMessage("close_map_picker");
+        } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.neo) {
+          window.webkit.messageHandlers.neo.postMessage("close_map_picker");
         } else {
           window.close();
         }

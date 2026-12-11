@@ -47,6 +47,9 @@ def _ai_request(operation, request):
 
     target = request["provider"]
     spec = OPENAI_API_SPECS[target]
+    if operation == "ai_model_presets":
+        default = spec["default_model"]
+        return {"models": list(dict.fromkeys([default, *spec["presets"]])), "defaultModel": default}
     key = request["key"]
     model = (request.get("model") or "").strip() or spec["default_model"]
     if operation == "ai_status":

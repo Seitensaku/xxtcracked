@@ -36,6 +36,7 @@ from .scripts import (
     build_chapter_quiz_submit_js,
     build_check_question_images_js,
     build_clear_tracked_account_cookie_js,
+    build_click_sidebar_course_js,
     build_collapse_answer_sheet_js,
     build_detect_logged_in_account_js,
     build_detect_page_mode_js,
@@ -55,6 +56,7 @@ from .scripts import (
     build_restore_answer_sheet_js,
     build_restore_question_visual_js,
     build_scroll_question_js,
+    build_try_new_version_js,
     build_try_open_full_preview_js,
     build_video_quiz_submit_js,
     build_video_tick_js,
@@ -192,6 +194,18 @@ class BrowserBridge:
                 return bytes(qbuf.data())
         except Exception:
             pass
+        # 3. Try macOS Quartz/CoreGraphics (zero third-party imaging dependency on macOS)
+        try:
+            import sys as _sys
+
+            if _sys.platform == "darwin":
+                from desktop.macos_shell import stitch_pngs_vertically_quartz
+
+                res = stitch_pngs_vertically_quartz(valid)
+                if res:
+                    return res
+        except Exception:
+            pass
         return valid[0]
 
     def open_external_url(self, url: str) -> None:
@@ -277,6 +291,8 @@ class PipelineController:
         self._pause_event = threading.Event()
         self._pause_event.set()
         self._auto_login_attempted = False
+        self._startup_course_done = False
+        self._startup_course_running = False
         self._switching_account = False
         self._active_username = ""
         self._current_url = CHAOXING_HOME_URL
@@ -598,11 +614,114 @@ class PipelineController:
             and not self._switching_account
         ):
             self._auto_login_attempted = True
-            threading.Timer(0.8, self.try_auto_login).start()
+            threading.Timer(0.25, self._auto_login_with_retry).start()
 
         # 页面加载完成后延迟 1.0s 自动识别当前模式及登录账号状态
         if self.bridge.is_available():
             threading.Timer(1.0, self._safe_post_load_bg).start()
+
+        # 每次启动进入超星个人空间主页后，自动打开左侧「课程」并点击右上角「体验新版」（已在新版则跳过）
+        low_url = (self._current_url or "").lower()
+        if (
+            self.bridge.is_available()
+            and "i.chaoxing.com" in low_url
+            and "passport2.chaoxing.com" not in low_url
+            and not self._startup_course_done
+            and not self._startup_course_running
+            and not self._switching_account
+        ):
+            self._startup_course_running = True
+            threading.Timer(0.35, self._run_startup_open_course_and_new_ui).start()
+
+    def _run_startup_open_course_and_new_ui(self) -> None:
+        """On app startup home load: open left-sidebar '课程' and click top-right '体验新版' if not already new."""
+        try:
+            # 1. Click left sidebar '课程' and confirm the course iframe/tab actually activates
+            course_ready = False
+            logged_click = False
+            for _ in range(15):
+                if not self.bridge.is_available() or self._switching_account:
+                    return
+                if "passport2.chaoxing.com" in (self.bridge.get_url() or "").lower():
+                    return
+                try:
+                    raw = self.bridge.eval_js(build_click_sidebar_course_js(), frame_id=None, timeout=4.0)
+                    res = parse_js_json(raw)
+                    st = res.get("status") if isinstance(res, dict) else ""
+                    if st == "CLICKED_COURSE":
+                        if not logged_click:
+                            event_bus.emit_log("[启动导航] 已自动打开左侧「课程」")
+                            logged_click = True
+                    elif st == "ALREADY_ON_COURSE":
+                        course_ready = True
+                        break
+                    elif st == "NOT_HOME":
+                        return
+                except Exception:
+                    pass
+                time.sleep(0.45)
+
+            if not course_ready:
+                return
+
+            # Mark done so subsequent manual home visits won't force-jump away
+            self._startup_course_done = True
+
+            # 2. Poll main + all subframes for top-right '体验新版' button (skip if already on new version)
+            ready_without_btn_rounds = 0
+            for _ in range(18):
+                time.sleep(0.4)
+                if not self.bridge.is_available() or self._switching_account:
+                    return
+                frames = self.bridge.list_frames()
+                saw_course_ready = False
+                for fr in frames:
+                    try:
+                        fid = None if fr.is_main else fr.frame_id
+                        raw = self.bridge.eval_js(build_try_new_version_js(), frame_id=fid, timeout=4.0)
+                        res = parse_js_json(raw)
+                        if not isinstance(res, dict):
+                            continue
+                        st = res.get("status") or ""
+                        if st == "ALREADY_NEW":
+                            event_bus.emit_log("[启动导航] 当前已是新版课程界面，无需切换。")
+                            return
+                        if st == "CLICKED_NEW_VERSION":
+                            event_bus.emit_log("[启动导航] 已自动点击右上角「体验新版」。")
+                            return
+                        if st == "COURSE_READY_NO_BTN":
+                            saw_course_ready = True
+                    except Exception:
+                        continue
+                if saw_course_ready:
+                    ready_without_btn_rounds += 1
+                    if ready_without_btn_rounds >= 3:
+                        return
+        except Exception:
+            pass
+        finally:
+            self._startup_course_running = False
+
+    def _auto_login_with_retry(self) -> None:
+        """Run startup auto-login quickly; if page JS missed the first click, retry once after 2.2s."""
+        res = self.try_auto_login()
+        if not res.get("ok"):
+            return
+
+        def _check_and_retry() -> None:
+            try:
+                if self._switching_account or not self.bridge.is_available():
+                    return
+                if "passport2.chaoxing.com" not in (self.bridge.get_url() or "").lower():
+                    return
+                raw = self.bridge.eval_js(build_detect_logged_in_account_js(), frame_id=None, timeout=4.0)
+                st = parse_js_json(raw)
+                if isinstance(st, dict) and st.get("isLoginPage") and not st.get("loginError"):
+                    self.try_auto_login()
+            except Exception:
+                pass
+
+        threading.Timer(2.2, _check_and_retry).start()
 
     def _collapse_answer_sheet(self, log_once: bool = False) -> bool:
         """Auto-collapse Chaoxing's right-side answer card (答题卡) so options/formulas are never blocked."""

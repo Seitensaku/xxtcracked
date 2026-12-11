@@ -197,6 +197,10 @@ final class StudyWorkspaceModel: ObservableObject {
         hasCheckedSession = true
     }
 
+    func showsInitialLoader(for tab: StudyHomeTab) -> Bool {
+        loading.contains(tab) || (!fetched.contains(tab) && errors[tab] == nil)
+    }
+
     func refresh(_ tab: StudyHomeTab, force: Bool = false, nextPage: Bool = false,
                  releasePullIndicator: Bool = false) async {
         guard let cookies = await refreshSession() else { return }
@@ -369,6 +373,35 @@ final class StudyWorkspaceModel: ObservableObject {
     }
 }
 
+struct ScrollPageTitle: View {
+    let title: String
+    var minHeight: CGFloat = 35
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: minHeight)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("scroll-page-title")
+    }
+}
+
+struct ScrollPageSectionHeader: View {
+    let title: String
+    let section: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollPageTitle(title: title, minHeight: 0)
+            Text(section)
+        }
+        .padding(.top, 7)
+        .textCase(nil)
+    }
+}
+
 struct StudyWorkspace: View {
     @StateObject private var model = StudyWorkspaceModel(browser: CourseBrowser())
     @State private var mainTab = MainTab.study
@@ -380,6 +413,9 @@ struct StudyWorkspace: View {
     @State private var path: [Route] = []
     @State private var webPage: WebPage?
     @State private var switchError: String?
+    @State private var headerOffset: CGFloat = 0
+    @State private var studyNavigationHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .subheadline) private var listStateFontSize: CGFloat = 14
     @Environment(\.scenePhase) private var scenePhase
     private var browser: CourseBrowser { model.browser }
 
@@ -389,9 +425,9 @@ struct StudyWorkspace: View {
     }
 
     private enum MainTab: String, CaseIterable, Identifiable {
-        case study = "学习与作答"
+        case study = "学习"
         case sign = "签到"
-        case settings = "账号与 AI"
+        case settings = "设置"
         var id: Self { self }
     }
 
@@ -403,12 +439,12 @@ struct StudyWorkspace: View {
 
     var body: some View {
         TabView(selection: $mainTab) {
-            Tab(MainTab.study.rawValue, systemImage: "sparkles", value: .study) { studyPage }
-            Tab(MainTab.sign.rawValue, systemImage: "location", value: .sign) {
+            Tab(MainTab.study.rawValue, systemImage: "book.fill", value: .study) { studyPage }
+            Tab(MainTab.sign.rawValue, systemImage: "checkmark.circle.fill", value: .sign) {
                 SignView(workspace: model, openLogin: { openLogin() }, open: open)
                     .id(model.profileID)
             }
-            Tab(MainTab.settings.rawValue, systemImage: "gearshape", value: .settings) {
+            Tab(MainTab.settings.rawValue, systemImage: "gearshape.fill", value: .settings) {
                 AISettings(workspace: model, openLogin: { openLogin() },
                            switchSaved: switchSavedAccount, switchSession: selectProfile)
             }
@@ -448,9 +484,7 @@ struct StudyWorkspace: View {
 
     private var studyPage: some View {
         NavigationStack(path: $path) {
-            VStack(spacing: 0) {
-                studyHeader
-
+            Group {
                 if !model.hasCheckedSession {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let error = model.sessionError {
@@ -475,38 +509,84 @@ struct StudyWorkspace: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                studyHeader
+                    .zIndex(1)
+            }
             .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle(MainTab.study.rawValue)
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self, destination: destination)
         }
-        .onChange(of: tab) { _, _ in searchFocused = false }
+        .onChange(of: tab) { _, _ in
+            searchFocused = false
+            headerOffset = 0
+        }
+        .onChange(of: model.account) { _, _ in headerOffset = 0 }
         .task(id: "\(model.profileID):\(tab.rawValue)") { await model.refresh(tab) }
     }
 
-    private var studyHeader: some View {
-        VStack(spacing: 10) {
-            Picker("工作台", selection: $tab) {
-                ForEach(StudyHomeTab.allCases) { item in Text(item.rawValue).tag(item) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 10)
-            if tab == .courses, model.hasCheckedSession, model.account != nil, model.sessionError == nil {
-                courseSearch
-                    .padding(.horizontal, 16)
+    private let studyHeaderSideInset: CGFloat = 16
+    private let studyHeaderVerticalSpacing: CGFloat = 14
+    private let courseSearchSpacing: CGFloat = 10
+    private let courseSearchHeight: CGFloat = 42
+    private let homeworkFilterHeight: CGFloat = 32
+    private let pinnedSearchTopInset: CGFloat = 5
+
+    private var showsTabControls: Bool {
+        model.hasCheckedSession && model.account != nil && model.sessionError == nil
+    }
+
+    private var headerCollapseDistance: CGFloat {
+        if showsTabControls {
+            switch tab {
+            case .courses:
+                return studyNavigationHeight + studyHeaderVerticalSpacing - pinnedSearchTopInset
+            case .homeworks:
+                return studyNavigationHeight + studyHeaderVerticalSpacing + homeworkFilterHeight
+            case .inbox:
+                break
             }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        return studyNavigationHeight
+    }
+
+    private var studyHeader: some View {
+        VStack(spacing: studyHeaderVerticalSpacing) {
+            VStack(spacing: 12) {
+                ScrollPageTitle(title: MainTab.study.rawValue)
+                Picker("工作台", selection: $tab) {
+                    ForEach(StudyHomeTab.allCases) { item in Text(item.rawValue).tag(item) }
+                }
+                .pickerStyle(.segmented)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                studyNavigationHeight = height
+            }
+            .accessibilityHidden(studyNavigationHeight > 0 && headerOffset >= studyNavigationHeight)
+            if showsTabControls && tab == .courses {
+                courseSearch
+            } else if showsTabControls && tab == .homeworks {
+                homeworkFilterBar
+                    .accessibilityHidden(headerOffset >= headerCollapseDistance)
+            }
+        }
+        .padding(.horizontal, studyHeaderSideInset)
+        // Preserve the expanded inset so changing the header position doesn't change the scroll offset.
+        .offset(y: -min(headerOffset, headerCollapseDistance))
+        .clipped()
     }
 
     private var courseSearch: some View {
         VStack(spacing: 6) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
+            GlassEffectContainer(spacing: courseSearchSpacing) {
+                HStack(spacing: courseSearchSpacing) {
                     HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         TextField("搜索课程名、老师或拼音", text: $query)
+                            .font(.body)
                             .focused($searchFocused)
                             .submitLabel(.search)
                             .onSubmit { searchFocused = false }
@@ -517,7 +597,7 @@ struct StudyWorkspace: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
+                    .frame(height: courseSearchHeight)
                     .glassEffect(.regular.interactive(), in: .capsule)
 
                     Menu {
@@ -526,9 +606,9 @@ struct StudyWorkspace: View {
                         }
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
-                            .frame(width: 44, height: 44)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color(uiColor: .systemBlue))
+                            .frame(width: courseSearchHeight, height: courseSearchHeight)
                             .contentShape(.circle)
                     }
                     .glassEffect(.regular.interactive(), in: .circle)
@@ -609,34 +689,110 @@ struct StudyWorkspace: View {
                 }
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)
+        .contentMargins(.top, studyHeaderVerticalSpacing, for: .scrollContent)
+        .contentMargins(.bottom, 8, for: .scrollContent)
+        .scrollClipDisabled()
         .scrollDismissesKeyboard(.interactively)
         .scrollBounceBehavior(.always, axes: .vertical)
+        .onScrollGeometryChange(for: CGFloat.self, of: headerScrollOffset) { _, offset in
+            headerOffset = offset
+        }
         .refreshable { await model.refresh(.courses, force: true, releasePullIndicator: true) }
     }
 
+    private var homeworkFilterBar: some View {
+        HStack {
+            Text("作业状态")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+                .accessibilityHidden(true)
+            Spacer()
+            Menu {
+                Picker("作业状态", selection: $filter) {
+                    ForEach(HomeworkFilter.allCases) { Text($0.rawValue).tag($0) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(filter.rawValue).font(.system(size: 14, weight: .semibold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 12)
+                .frame(height: homeworkFilterHeight)
+                .background(Color(uiColor: .tertiarySystemFill), in: .capsule)
+                .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("作业状态")
+            .accessibilityValue(filter.rawValue)
+        }
+    }
+
     private var homeworkList: some View {
+        let items = model.homeworks.filter(filter.includes)
+        let showLoading = model.homeworks.isEmpty && model.showsInitialLoader(for: .homeworks)
+        return ZStack {
+            homeworkRows(items)
+            if items.isEmpty {
+                centeredListState(for: .homeworks, loading: showLoading, empty: "暂无对应状态的作业") {
+                    if let url = StudyBackend.studyURL("https://mooc1-api.chaoxing.com/work/stu-work") {
+                        Button("打开网页版作业") { open(url, title: "我的作业（网页版）") }
+                    }
+                }
+            }
+        }
+    }
+
+    private func homeworkRows(_ items: [StudyHomework]) -> some View {
         List {
-            Picker("作业状态", selection: $filter) {
-                ForEach(HomeworkFilter.allCases) { Text($0.rawValue).tag($0) }
+            if items.isEmpty {
+                emptyRefreshRow
+            } else {
+                Section {
+                    if let error = model.errors[.homeworks] {
+                        refreshError(error, for: .homeworks)
+                    }
+                    ForEach(items) { item in
+                        StudyLinkRow(title: item.title,
+                                     metadata: [item.courseName, item.statusLabel, item.remainingText, item.score],
+                                     url: item.url, open: open)
+                    }
+                }
             }
-            let items = model.homeworks.filter(filter.includes)
-            status(for: .homeworks, isEmpty: items.isEmpty, empty: "暂无对应状态的作业")
-            ForEach(items) { item in
-                StudyLinkRow(title: item.title, metadata: [item.courseName, item.statusLabel, item.remainingText, item.score],
-                             url: item.url, open: open)
-            }
-            if items.isEmpty && !model.loading.contains(.homeworks),
-               let url = StudyBackend.studyURL("https://mooc1-api.chaoxing.com/work/stu-work") {
-                Button("打开网页版作业") { open(url, title: "我的作业（网页版）") }
-            }
+        }
+        .contentMargins(.top, studyHeaderVerticalSpacing, for: .scrollContent)
+        .contentMargins(.bottom, 8, for: .scrollContent)
+        .scrollClipDisabled()
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .onScrollGeometryChange(for: CGFloat.self, of: headerScrollOffset) { _, offset in
+            headerOffset = offset
         }
         .refreshable { await model.refresh(.homeworks, force: true) }
     }
 
     private var inboxList: some View {
+        ZStack {
+            inboxRows
+            if model.messages.isEmpty {
+                centeredListState(for: .inbox, loading: model.showsInitialLoader(for: .inbox), empty: "收件箱暂无通知") {
+                    if let url = StudyBackend.studyURL(model.inboxURL) {
+                        Button("打开网页版收件箱") { open(url, title: "收件箱") }
+                    }
+                }
+            }
+        }
+    }
+
+    private var inboxRows: some View {
         List {
-            status(for: .inbox, isEmpty: model.messages.isEmpty, empty: "收件箱暂无通知")
+            if model.messages.isEmpty && model.inboxCursor.isEmpty {
+                emptyRefreshRow
+            }
+            if !model.messages.isEmpty, let error = model.errors[.inbox] {
+                refreshError(error, for: .inbox)
+            }
             ForEach(model.messages) { message in
                 NavigationLink(value: Route.message(message.id)) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -650,23 +806,77 @@ struct StudyWorkspace: View {
                 Button("加载更多") { Task { await model.refresh(.inbox, nextPage: true) } }
                     .disabled(model.loading.contains(.inbox))
             }
-            if let url = StudyBackend.studyURL(model.inboxURL) {
+            if !model.messages.isEmpty, let url = StudyBackend.studyURL(model.inboxURL) {
                 Button("打开网页版收件箱") { open(url, title: "收件箱") }
             }
+        }
+        .contentMargins(.top, 10, for: .scrollContent)
+        .contentMargins(.bottom, 8, for: .scrollContent)
+        .scrollClipDisabled()
+        .scrollBounceBehavior(.always, axes: .vertical)
+        .onScrollGeometryChange(for: CGFloat.self, of: headerScrollOffset) { _, offset in
+            headerOffset = offset
         }
         .refreshable { await model.refresh(.inbox, force: true) }
     }
 
+    private var emptyRefreshRow: some View {
+        // A transparent row keeps native pull-to-refresh available in an empty List.
+        Color.clear
+            .frame(height: 1)
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .accessibilityHidden(true)
+    }
+
+    private func centeredListState<Actions: View>(for tab: StudyHomeTab, loading: Bool, empty: String,
+                                                  @ViewBuilder actions: () -> Actions) -> some View {
+        VStack(spacing: 10) {
+            if loading {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在加载…")
+                }
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .allowsHitTesting(false)
+            } else {
+                if let error = model.errors[tab] {
+                    refreshError(error, for: tab)
+                } else {
+                    Text(empty)
+                        .foregroundStyle(.secondary)
+                        .allowsHitTesting(false)
+                }
+                actions()
+            }
+        }
+        .font(.system(size: listStateFontSize))
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func refreshError(_ error: String, for tab: StudyHomeTab) -> some View {
+        VStack(spacing: 6) {
+            Text(error).foregroundStyle(.secondary)
+            Button("重试") { Task { await model.refresh(tab, force: true) } }
+        }
+    }
+
+    private func headerScrollOffset(_ geometry: ScrollGeometry) -> CGFloat {
+        min(headerCollapseDistance, max(0, geometry.contentOffset.y + geometry.contentInsets.top))
+    }
+
     @ViewBuilder
     private func status(for tab: StudyHomeTab, isEmpty: Bool, empty: String) -> some View {
-        if model.loading.contains(tab) {
-            if tab != .courses { ProgressView("正在加载…") }
-        } else if let error = model.errors[tab] {
+        if !model.loading.contains(tab), let error = model.errors[tab] {
             VStack(alignment: .leading) {
                 Text(error)
                 Button("重试") { Task { await model.refresh(tab, force: true) } }
             }
-        } else if isEmpty {
+        } else if !model.loading.contains(tab) && isEmpty {
             Text(empty).foregroundStyle(.secondary)
         }
     }

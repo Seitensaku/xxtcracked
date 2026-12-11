@@ -518,17 +518,184 @@ def build_auto_login_js(username: str, password: str) -> str:
             try {{
                 document.cookie = '__neo_cx_user=' + encodeURIComponent({json.dumps(username)}) + '; domain=.chaoxing.com; path=/; max-age=2592000';
             }} catch (e) {{}}
+            // 自动勾选超星「下次自动登录」（自定义 <div class="auto-lg-next"><span class="check-input">）及原生复选框
+            try {{
+                const autoSpan = document.querySelector('.auto-lg-next .check-input');
+                if (autoSpan) {{
+                    const isChecked = (el) => el.classList.contains('checked-input') || /(checked|active|selected)/i.test(el.className || '');
+                    if (!isChecked(autoSpan)) {{
+                        autoSpan.click();
+                        if (!isChecked(autoSpan)) {{
+                            const wrap = autoSpan.closest('.auto-lg-next');
+                            if (wrap) wrap.click();
+                        }}
+                    }}
+                }}
+                document.querySelectorAll('input[type="checkbox"]').forEach((cb) => {{
+                    if (cb.checked) return;
+                    const txt = ((cb.closest('label, div, p, li') || cb.parentElement)?.innerText || '').trim();
+                    const idName = ((cb.id || '') + ' ' + (cb.name || '')).toLowerCase();
+                    if (/自动登录|记住|协议|隐私/.test(txt) || /auto|remember|agree|protocol/.test(idName)) {{
+                        cb.click();
+                        if (!cb.checked) {{
+                            cb.checked = true;
+                            cb.dispatchEvent(new Event('change', {{ bubbles: true }}));
+                        }}
+                    }}
+                }});
+            }} catch (e) {{}}
+            phoneInput.focus();
             phoneInput.value = {json.dumps(username)};
             phoneInput.dispatchEvent(new Event('input', {{ bubbles: true }}));
             phoneInput.dispatchEvent(new Event('change', {{ bubbles: true }}));
+            phoneInput.blur();
+            pwdInput.focus();
             pwdInput.value = {json.dumps(password)};
             pwdInput.dispatchEvent(new Event('input', {{ bubbles: true }}));
             pwdInput.dispatchEvent(new Event('change', {{ bubbles: true }}));
-            setTimeout(() => loginBtn.click(), 350);
+            pwdInput.blur();
+            setTimeout(() => loginBtn.click(), 180);
             return 'LOGIN_SUBMITTED';
         }}
         return 'NOT_LOGIN_PAGE';
     }})();
+    """
+
+
+def build_click_sidebar_course_js() -> str:
+    """Click the left-sidebar '课程' tab on Chaoxing personal space (i.chaoxing.com/base)."""
+    return r"""
+    (function() {
+        try {
+            const href = (location && location.href) || '';
+            if (!/i\.chaoxing\.com/i.test(href) || /passport2\.chaoxing\.com/i.test(href)) {
+                return JSON.stringify({ status: 'NOT_HOME' });
+            }
+            const isVisible = (el) => {
+                if (!el) return false;
+                const st = window.getComputedStyle(el);
+                if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 12 && r.height > 12;
+            };
+            // Check if any content iframe is already showing course list
+            const iframes = Array.from(document.querySelectorAll('iframe'));
+            const frameSrc = iframes.map((f) => f.getAttribute('src') || f.src || '').join(' ');
+            const alreadyCourseFrame = /visit\/interaction|courselist|mycourse|mooc2-ans\/visit|mooc1-api/i.test(frameSrc);
+
+            // Locate left sidebar '课程' menu item
+            let target = null;
+            const preferred = document.querySelectorAll(
+                'div[role="menuitem"][name="课程"], li[name="课程"], li[dataname="kc"], a[title="课程"], #zne_kc_icon, .funclist li, .navshow li, .leftSide li, .leftSide a, .menu li, .sidebar li'
+            );
+            for (const el of preferred) {
+                if (!isVisible(el)) continue;
+                const txt = (el.innerText || el.textContent || '').replace(/\s+/g, '').trim();
+                const r = el.getBoundingClientRect();
+                if (txt === '课程' && r.left < 320) {
+                    target = el;
+                    break;
+                }
+            }
+            if (!target) {
+                for (const el of document.querySelectorAll('div[role="menuitem"], li, a, div')) {
+                    if (!isVisible(el)) continue;
+                    const txt = (el.innerText || el.textContent || '').replace(/\s+/g, '').trim();
+                    const r = el.getBoundingClientRect();
+                    if (txt === '课程' && r.left < 320 && r.width < 260 && r.height < 80) {
+                        target = el;
+                        break;
+                    }
+                }
+            }
+            if (!target) {
+                return JSON.stringify({ status: alreadyCourseFrame ? 'ALREADY_ON_COURSE' : 'NOT_FOUND', frameSrc: frameSrc.slice(0, 160) });
+            }
+            const liHost = target.closest('li') || target;
+            const innerClickable = liHost.querySelector('div[role="menuitem"][onclick], [onclick], div[role="menuitem"], a');
+            const clickEl = (innerClickable && isVisible(innerClickable)) ? innerClickable : target;
+            const cls = ((target.className || '') + ' ' + (liHost.className || '') + ' ' + (clickEl.className || '')).toLowerCase();
+            if (alreadyCourseFrame || /\b(currents?|active|selected|on|cur)\b/.test(cls)) {
+                return JSON.stringify({ status: 'ALREADY_ON_COURSE', frameSrc: frameSrc.slice(0, 160) });
+            }
+            clickEl.click();
+            return JSON.stringify({
+                status: 'CLICKED_COURSE',
+                frameSrc: frameSrc.slice(0, 160),
+            });
+        } catch (e) {
+            return JSON.stringify({ status: 'ERROR', error: String(e) });
+        }
+    })();
+    """
+
+
+def build_try_new_version_js() -> str:
+    """Inspect current frame for '体验新版' button (top-right of Chaoxing Course page) and click if not already on new version."""
+    return r"""
+    (function() {
+        try {
+            const href = (location && location.href) || '';
+            const isVisible = (el) => {
+                if (!el) return false;
+                const st = window.getComputedStyle(el);
+                if (!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 12 && r.height > 10;
+            };
+
+            const candidates = Array.from(document.querySelectorAll('a, button, div, span'));
+            // 1. Check if already on the new version (e.g. '返回旧版' / '回到旧版' / '切换旧版' is visible)
+            for (const el of candidates) {
+                if (!isVisible(el)) continue;
+                const txt = (el.innerText || '').replace(/\s+/g, '').trim();
+                if (txt.length > 0 && txt.length <= 14 && /(返回旧版|回到旧版|切换旧版|旧版)/.test(txt)) {
+                    return JSON.stringify({ status: 'ALREADY_NEW', text: txt, href });
+                }
+            }
+
+            // 2. Find top-right '体验新版' button (prefer innermost clickable element in upper-right area)
+            let best = null;
+            let bestScore = -1;
+            const vw = window.innerWidth || document.documentElement.clientWidth || 1000;
+            for (const el of candidates) {
+                if (!isVisible(el)) continue;
+                const txt = (el.innerText || '').replace(/\s+/g, '').trim();
+                if (!txt || txt.length > 16 || !txt.includes('体验新版')) continue;
+                // Skip outer wrapper if an inner child also matches
+                const childMatch = Array.from(el.children || []).some(
+                    (ch) => isVisible(ch) && ((ch.innerText || '').replace(/\s+/g, '').trim().includes('体验新版'))
+                );
+                if (childMatch) continue;
+                const r = el.getBoundingClientRect();
+                let score = 10;
+                if (txt === '体验新版') score += 20;
+                if (r.top >= 0 && r.top < 240) score += 15;
+                if (r.right > vw * 0.45) score += 15;
+                if (el.tagName === 'A' || el.tagName === 'BUTTON') score += 10;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = el;
+                }
+            }
+            if (best) {
+                best.click();
+                return JSON.stringify({
+                    status: 'CLICKED_NEW_VERSION',
+                    text: (best.innerText || '').trim(),
+                    href,
+                });
+            }
+
+            // 3. Report whether course list content has already loaded in this frame
+            const bodyTxt = (document.body && document.body.innerText) || '';
+            const hasCourseList = /我学的课|全部课程|添加课程|开课|结课/.test(bodyTxt)
+                || !!document.querySelector('.course-list, .courseList, .course-item, #courseList');
+            return JSON.stringify({ status: hasCourseList ? 'COURSE_READY_NO_BTN' : 'WAITING', href });
+        } catch (e) {
+            return JSON.stringify({ status: 'ERROR', error: String(e) });
+        }
+    })();
     """
 
 

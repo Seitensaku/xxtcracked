@@ -97,7 +97,7 @@ struct ConsoleView: View {
     @ObservedObject var browser: CourseBrowser
     let page: UUID
     let mode: StudyPageMode
-    @AppStorage("ai.provider") private var provider = AIProvider.deepseek.rawValue
+    @AppStorage(AIProvider.activePreference) private var provider = AIProvider.deepseek.rawValue
     @Environment(\.dismiss) private var dismiss
     @State private var available: [AIProvider] = []
     @State private var status = TaskStatus()
@@ -116,50 +116,19 @@ struct ConsoleView: View {
     private var activeMode: StudyPageMode { detectedMode ?? mode }
     private var selected: AIProvider? { available.first { $0.rawValue == provider } }
     private var validExamMinutes: Bool { (0.5...300).contains(examMinutes) }
+    private var canStartAnswering: Bool { selected != nil && !busy && !browser.isLoading }
+    private let cardInsets = EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 8) {
-                            Text(detectedLabel ?? activeMode.label)
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 10).padding(.vertical, 5)
-                                .background(.tint.opacity(0.12), in: .capsule)
-                                .accessibilityLabel("当前模式：\(detectedLabel ?? activeMode.label)")
-                            Spacer(minLength: 0)
-                            Button("重新识别", systemImage: "arrow.clockwise") { Task { await detect() } }
-                                .font(.subheadline)
-                                .buttonStyle(.borderless)
-                                .disabled(busy || running || browser.isLoading)
-                        }
-                        if !modeDetail.isEmpty {
-                            Text(modeDetail).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 3)
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-                    if available.isEmpty {
-                        Text("请先在「账号与 AI」配置 API Key。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Picker(selection: $provider) {
-                            ForEach(available) { Text($0.title).tag($0.rawValue) }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("AI 引擎")
-                                if let model = selected?.savedModel, !model.isEmpty {
-                                    Text(model).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }
-                        }
-                        .disabled(running)
-                    }
+                    modeAndEngineCard
+                        .listRowInsets(cardInsets)
+                        .listRowSeparator(.hidden)
                 }
                 if running || activeMode != .other {
-                    Section("任务执行") {
+                    Section {
                         if running {
                             VStack(alignment: .leading, spacing: 8) {
                                 ProgressView(status.label.isEmpty ? "正在准备…" : status.label)
@@ -174,9 +143,19 @@ struct ConsoleView: View {
                             }
                             .disabled(!status.running)
                             Button("停止当前任务", systemImage: "stop", role: .destructive) { browser.leavePage() }
+                        } else if activeMode == .chapter {
+                            chapterActions
+                                .listRowInsets(cardInsets)
+                                .listRowSeparator(.hidden)
                         } else {
                             taskActions
                         }
+                    } header: {
+                        Text("任务执行")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .textCase(nil)
+                            .listRowInsets(.horizontal, 16)
                     }
                 }
                 if activeMode == .chapter {
@@ -241,42 +220,108 @@ struct ConsoleView: View {
         }
     }
 
-    @ViewBuilder
-    private var taskActions: some View {
-        if activeMode == .chapter {
+    private var modeAndEngineCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(detectedLabel ?? activeMode.label)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(.tint.opacity(0.12), in: .capsule)
+                        .accessibilityLabel("当前模式：\(detectedLabel ?? activeMode.label)")
+                    Spacer(minLength: 0)
+                    Button {
+                        Task { await detect() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise").accessibilityHidden(true)
+                            Text("重新识别")
+                        }
+                        .font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(busy || running || browser.isLoading)
+                }
+                if !modeDetail.isEmpty {
+                    Text(modeDetail).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            Divider()
+            if available.isEmpty {
+                Text("请先在「设置」配置 API Key。").font(.footnote).foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("AI 引擎").font(.body.weight(.semibold))
+                        if let model = selected?.savedModel, !model.isEmpty {
+                            Text(model).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Menu {
+                        Picker("AI 引擎", selection: $provider) {
+                            ForEach(available) { Text($0.title).tag($0.rawValue) }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(selected?.title ?? "选择引擎")
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("选择 AI 引擎")
+                    .accessibilityValue(selected?.title ?? "")
+                    .disabled(running)
+                }
+            }
+        }
+    }
+
+    private var chapterActions: some View {
+        VStack(spacing: 6) {
             Button {
                 Task { await start("/api/chapter/start", options: ["auto_submit_quiz": submitChapter]) }
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("启动章节全自动").fontWeight(.semibold)
-                        Text("视频、弹题和测验").font(.caption)
-                    }
-                } icon: {
-                    Image(systemName: "play.circle")
-                }
-                .labelStyle(.titleAndIcon)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4)
+                chapterActionLabel("启动章节全自动", detail: "视频、弹题和测验",
+                                   icon: "play.circle.fill", prominent: true)
+                    .glassEffect(.regular.tint(canStartAnswering ? .accentColor : .gray).interactive(), in: .capsule)
             }
-            .buttonStyle(.glassProminent)
             .accessibilityLabel("启动章节全自动（视频 + 弹题 + 测验）")
-            .disabled(selected == nil || busy || browser.isLoading)
             Button {
                 Task { await start("/api/solve/start", options: [:]) }
             } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("仅识别并填写当前页题目")
-                        Text("不自动提交").font(.caption).foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "sparkles")
-                }
+                chapterActionLabel("仅识别并填写当前页题目", detail: "不自动提交", icon: "sparkles")
             }
             .accessibilityLabel(solveLabel)
-            .disabled(selected == nil || busy || browser.isLoading)
-        } else if activeMode != .other {
+        }
+        .buttonStyle(.plain)
+        .disabled(!canStartAnswering)
+    }
+
+    private func chapterActionLabel(_ title: String, detail: String, icon: String, prominent: Bool = false) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(prominent ? .semibold : .regular)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(prominent ? Color.white.opacity(0.9) : Color.secondary)
+            }
+        }
+        .foregroundStyle(prominent ? Color.white : (canStartAnswering ? Color.accentColor : Color.secondary))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private var taskActions: some View {
+        if activeMode != .other {
             Button {
                 Task {
                     var options: [String: Any] = ["auto_submit": activeMode == .homework && submitHomework]
@@ -290,7 +335,7 @@ struct ConsoleView: View {
                     .padding(.vertical, 4)
             }
             .buttonStyle(.glassProminent)
-            .disabled(selected == nil || busy || browser.isLoading || (activeMode == .exam && timedExam && !validExamMinutes))
+            .disabled(!canStartAnswering || (activeMode == .exam && timedExam && !validExamMinutes))
         }
         if activeMode == .homework { Toggle("答案全部填入完成后自动提交作业", isOn: $submitHomework) }
         if activeMode == .exam {
@@ -339,7 +384,7 @@ struct ConsoleView: View {
             if path != "/api/exam/timed-submit" {
                 guard let selected else { return }
                 let key = try selected.readKey()
-                guard !key.isEmpty else { throw StudyFailure(message: "请先在「账号与 AI」配置 API Key。") }
+                guard !key.isEmpty else { throw StudyFailure(message: "请先在「设置」配置 API Key。") }
                 values["target"] = selected.rawValue
                 values["key"] = key
                 values["model"] = selected.savedModel

@@ -1,0 +1,386 @@
+/* ============================================================================
+ * macOS 26 Liquid Glass (液态玻璃) 专属样式覆写
+ * 仅在 :root[data-platform="macos"] 下生效，100% 不影响 Windows / 移动端界面。
+ * 所有 HTML 结构与 JS 交互逻辑与 Windows 完全共用。
+ * ============================================================================ */
+
+:root[data-platform="macos"] {
+  --mac-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mac-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius: 14px;
+  --mac-card-radius: 18px;
+  --mac-control-radius: 11px;
+  --mac-pill-radius: 999px;
+
+  /* macOS Light tokens (subtle hairline borders, no harsh white edges) */
+  --bg: transparent;
+  --header-bg: transparent;
+  --card: rgba(255, 255, 255, 0.72);
+  --modal-bg: rgba(248, 250, 255, 0.92);
+  --flyout-bg: rgba(252, 253, 255, 0.94);
+  --flyout-border: rgba(0, 0, 0, 0.08);
+  --flyout-shadow: 0 14px 36px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --input-bg: rgba(0, 0, 0, 0.045);
+  --log-bg: rgba(255, 255, 255, 0.56);
+  --border: rgba(0, 0, 0, 0.065);
+  --card-border: rgba(0, 0, 0, 0.065);
+  --btn-bg: rgba(0, 0, 0, 0.05);
+  --btn-hover: rgba(0, 0, 0, 0.09);
+  --text: #1D1D1F;
+  --muted: rgba(29, 29, 31, 0.58);
+  --mac-glass-specular: none;
+  --mac-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  --mac-seg-bg: rgba(0, 0, 0, 0.055);
+  --mac-seg-pill: rgba(255, 255, 255, 0.92);
+  --mac-seg-pill-shadow: 0 1px 4px rgba(0, 0, 0, 0.09);
+  --mac-blur: 18px;
+}
+
+:root[data-platform="macos"][data-theme="dark"] {
+  /* macOS Dark tokens (subtle hairline borders, zero cheap bright-white outline) */
+  --bg: transparent;
+  --header-bg: transparent;
+  --card: rgba(255, 255, 255, 0.055);
+  --modal-bg: rgba(30, 32, 38, 0.94);
+  --flyout-bg: rgba(36, 38, 44, 0.94);
+  --flyout-border: rgba(255, 255, 255, 0.09);
+  --flyout-shadow: 0 18px 42px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.24);
+  --input-bg: rgba(0, 0, 0, 0.22);
+  --log-bg: rgba(0, 0, 0, 0.28);
+  --border: rgba(255, 255, 255, 0.065);
+  --card-border: rgba(255, 255, 255, 0.07);
+  --btn-bg: rgba(255, 255, 255, 0.075);
+  --btn-hover: rgba(255, 255, 255, 0.13);
+  --text: #F5F5F7;
+  --muted: rgba(235, 235, 245, 0.58);
+  --mac-glass-specular: none;
+  --mac-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  --mac-seg-bg: rgba(255, 255, 255, 0.065);
+  --mac-seg-pill: rgba(255, 255, 255, 0.15);
+  --mac-seg-pill-shadow: 0 1px 4px rgba(0, 0, 0, 0.26);
+  --mac-blur: 18px;
+}
+
+/* Reduce Transparency fallback (macOS Accessibility) */
+:root[data-platform="macos"][data-mica="off"][data-theme="light"] {
+  --bg: #f3f4f7;
+  --header-bg: #f3f4f7;
+  --card: #ffffff;
+  --input-bg: #ffffff;
+  --log-bg: #f8f9fb;
+  --card-border: rgba(15, 23, 42, 0.09);
+  --mac-blur: 0px;
+}
+
+:root[data-platform="macos"][data-mica="off"][data-theme="dark"] {
+  --bg: #1e1e20;
+  --header-bg: #1e1e20;
+  --card: #2a2b2f;
+  --input-bg: #25262a;
+  --log-bg: #18191c;
+  --card-border: rgba(255, 255, 255, 0.10);
+  --mac-blur: 0px;
+}
+
+/* Deeper frosted acrylic mode on macOS */
+:root[data-platform="macos"][data-material="acrylic"] {
+  --card: rgba(255, 255, 255, 0.44);
+  --mac-blur: 30px;
+}
+:root[data-platform="macos"][data-material="acrylic"][data-theme="dark"] {
+  --card: rgba(28, 32, 42, 0.38);
+  --mac-blur: 32px;
+}
+
+:root[data-platform="macos"],
+:root[data-platform="macos"] body {
+  font-family: var(--mac-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ==================== 顶部栏（与左侧 44px Safari 工具栏对齐） ==================== */
+:root[data-platform="macos"] #mobileNavCard {
+  display: none;
+}
+
+/* macOS 设置页隐藏 Windows 专属的「外观与主题」分组 */
+:root[data-platform="macos"] .section-divider:has(+ #appearanceCard),
+:root[data-platform="macos"] #appearanceCard,
+:root[data-platform="macos"] #wallpaperCard {
+  display: none !important;
+}
+
+:root[data-platform="macos"] .app-header {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  transition: padding-left 220ms var(--mac-ease-spring);
+}
+
+/* 全屏引导模式下自动避让左上角 macOS 红黄绿交通灯 */
+:root[data-platform="macos"][data-mac-fullscreen="on"] .app-header {
+  padding-left: 84px;
+}
+
+:root[data-platform="macos"] .brand-logo {
+  border-radius: 7px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+
+:root[data-platform="macos"] .brand-title {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+:root[data-platform="macos"] .badge {
+  border-radius: var(--mac-pill-radius);
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--btn-bg);
+  border: 0.5px solid var(--card-border);
+}
+
+/* ==================== 分段胶囊 Tab Bar ==================== */
+:root[data-platform="macos"] .tab-bar {
+  position: relative;
+  margin: 10px 14px 4px;
+  padding: 3px;
+  border: 0.5px solid var(--card-border);
+  border-radius: var(--mac-pill-radius);
+  background: var(--mac-seg-bg);
+  overflow: hidden;
+}
+
+:root[data-platform="macos"] .tab-btn {
+  position: relative;
+  z-index: 2;
+  padding: 7px 6px;
+  border-radius: var(--mac-pill-radius);
+  font-weight: 500;
+  font-size: 12.5px;
+  transition: color 200ms var(--mac-ease-spring), opacity 180ms ease;
+}
+
+:root[data-platform="macos"] .tab-btn.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+:root[data-platform="macos"] .tab-indicator {
+  top: 3px;
+  bottom: 3px;
+  height: auto;
+  width: calc((100% - 6px) / 3);
+  left: 3px;
+  border-radius: var(--mac-pill-radius);
+  background: var(--mac-seg-pill);
+  border: 0.5px solid var(--card-border);
+  box-shadow: var(--mac-seg-pill-shadow);
+  z-index: 1;
+  transition: transform 320ms var(--mac-ease-spring);
+}
+
+:root[data-platform="macos"] .tab-indicator::after {
+  display: none;
+}
+
+:root[data-platform="macos"] .tab-bar[data-active-idx="0"] .tab-indicator { transform: translateX(0%); }
+:root[data-platform="macos"] .tab-bar[data-active-idx="1"] .tab-indicator { transform: translateX(100%); }
+:root[data-platform="macos"] .tab-bar[data-active-idx="2"] .tab-indicator { transform: translateX(200%); }
+
+/* ==================== 液态玻璃卡片 ==================== */
+:root[data-platform="macos"] .tab-content {
+  padding: 10px 14px 18px;
+}
+
+:root[data-platform="macos"] .card {
+  border-radius: var(--mac-card-radius);
+  background: var(--card);
+  border: 0.5px solid var(--card-border);
+  box-shadow: var(--mac-card-shadow);
+  backdrop-filter: blur(var(--mac-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--mac-blur)) saturate(160%);
+  transition: box-shadow 220ms var(--mac-ease-spring), border-color 220ms ease, background 220ms ease;
+}
+
+:root[data-platform="macos"] .card-title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* ==================== 按钮 ==================== */
+:root[data-platform="macos"] .btn {
+  border-radius: var(--mac-control-radius);
+  border: 0.5px solid var(--card-border);
+  background: var(--btn-bg);
+  box-shadow: none;
+  font-weight: 500;
+  transition:
+    transform 160ms var(--mac-ease-spring),
+    background 180ms ease,
+    border-color 180ms ease;
+}
+
+:root[data-platform="macos"] .btn:hover:not(:disabled) {
+  background: var(--btn-hover);
+}
+
+:root[data-platform="macos"] .btn:active:not(:disabled) {
+  transform: scale(0.975);
+}
+
+:root[data-platform="macos"] .btn-primary {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--on-primary);
+  box-shadow: 0 2px 8px rgba(var(--primary-rgb), 0.26);
+}
+
+:root[data-platform="macos"] .btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  box-shadow: 0 4px 12px rgba(var(--primary-rgb), 0.34);
+}
+
+:root[data-platform="macos"] .btn-secondary {
+  background: transparent;
+}
+
+:root[data-platform="macos"] .btn-success {
+  background: var(--success);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(48, 209, 88, 0.24);
+}
+
+:root[data-platform="macos"] .btn-success:hover:not(:disabled) {
+  background: var(--success);
+  filter: brightness(1.06);
+}
+
+:root[data-platform="macos"] .btn-danger {
+  background: var(--danger);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(255, 69, 58, 0.24);
+}
+
+:root[data-platform="macos"] .btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(1.06);
+}
+
+:root[data-platform="macos"] .chapter-mute-btn.is-muted {
+  border-color: rgba(var(--primary-rgb), 0.55);
+  background: rgba(var(--primary-rgb), 0.16);
+  color: var(--text-accent);
+}
+
+:root[data-platform="macos"] .chapter-mute-btn.is-muted:hover:not(:disabled) {
+  background: rgba(var(--primary-rgb), 0.22);
+}
+
+/* ==================== 输入框 / 下拉菜单 / 日志框 ==================== */
+:root[data-platform="macos"] .input,
+:root[data-platform="macos"] select.input,
+:root[data-platform="macos"] .fluent-select-trigger {
+  border-radius: var(--mac-control-radius);
+  background: var(--input-bg);
+  border: 0.5px solid var(--border);
+  box-shadow: none;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+
+:root[data-platform="macos"] .input:focus,
+:root[data-platform="macos"] .fluent-select-trigger:focus-visible {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.22);
+}
+
+:root[data-platform="macos"] .fluent-select-menu {
+  border-radius: 14px;
+  background: var(--flyout-bg);
+  border: 1px solid var(--flyout-border);
+  box-shadow: var(--flyout-shadow), var(--mac-glass-specular);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  padding: 5px;
+}
+
+:root[data-platform="macos"] .fluent-select-option {
+  border-radius: 9px;
+}
+
+:root[data-platform="macos"] .log-box {
+  border-radius: 14px;
+  background: var(--log-bg);
+  border: 1px solid var(--border);
+  font-family: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+/* ==================== 整体主题选项卡片 ==================== */
+:root[data-platform="macos"] .material-option {
+  border-radius: 14px;
+  border: 1px solid var(--card-border);
+  background: var(--input-bg);
+  box-shadow: var(--mac-glass-specular);
+  transition: transform 160ms var(--mac-ease-spring), border-color 180ms ease, background 180ms ease;
+}
+
+:root[data-platform="macos"] .material-option:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+:root[data-platform="macos"] .material-option[aria-pressed="true"] {
+  border-color: rgba(var(--primary-rgb), 0.72);
+  box-shadow: inset 0 0 0 1px rgba(var(--primary-rgb), 0.65), var(--mac-glass-specular);
+  background: rgba(var(--primary-rgb), 0.14);
+}
+
+/* ==================== 弹窗 / 引导卡片 / Toast ==================== */
+:root[data-platform="macos"] .modal-card,
+:root[data-platform="macos"] .ob-card {
+  border-radius: 22px;
+  background: var(--modal-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--flyout-shadow), var(--mac-glass-specular);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+}
+
+:root[data-platform="macos"] .toast {
+  border-radius: var(--mac-pill-radius);
+  padding: 9px 18px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* ==================== 壁纸叠加时保持液态玻璃可读性 ==================== */
+:root[data-platform="macos"] body.wp-on .card {
+  background: rgba(255, 255, 255, 0.66);
+}
+
+:root[data-platform="macos"][data-theme="dark"] body.wp-on .card {
+  background: rgba(26, 30, 38, 0.62);
+}
+
+:root[data-platform="macos"] body.wp-on .app-header {
+  background: rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+:root[data-platform="macos"][data-theme="dark"] body.wp-on .app-header {
+  background: rgba(24, 28, 36, 0.48);
+}
+
+/* Respect macOS Reduce Motion */
+:root[data-platform="macos"][data-motion="reduced"] *,
+:root[data-platform="macos"][data-motion="reduced"] *::before,
+:root[data-platform="macos"][data-motion="reduced"] *::after {
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+}

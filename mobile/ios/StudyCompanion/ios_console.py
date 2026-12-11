@@ -129,7 +129,7 @@ def handle(request, browser):
         timer_only = path == "/api/exam/timed-submit"
         provider = OPENAI_API_SPECS.get(request.get("target"))
         if not timer_only and (not provider or not request.get("key")):
-            return {"ok": False, "error": "请先在「账号与 AI」配置 API Key。"}
+            return {"ok": False, "error": "请先在「设置」配置 API Key。"}
         config = {
             "ai_provider": provider["provider_name"],
             provider["key_field"]: request["key"],

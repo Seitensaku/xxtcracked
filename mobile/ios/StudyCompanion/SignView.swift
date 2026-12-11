@@ -20,7 +20,7 @@ struct SignView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("签到检测") {
+                Section {
                     if workspace.account == nil {
                         Button("登录学习通", systemImage: "person.crop.circle", action: openLogin)
                     } else {
@@ -49,6 +49,8 @@ struct SignView: View {
                             }
                         }
                     }
+                } header: {
+                    ScrollPageSectionHeader(title: "签到", section: "签到检测")
                 }
                 Section("签到类型") {
                     NavigationLink {
@@ -104,8 +106,9 @@ struct SignView: View {
                     }
                 }
             }
-            .navigationTitle("签到")
-            .toolbarTitleDisplayMode(.inlineLarge)
+            .contentMargins(.top, 0, for: .scrollContent)
+            .contentMargins(.bottom, 8, for: .scrollContent)
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: workspace.account) { await updateSettings() }
             .refreshable { await detect() }
             .alert("签到", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {

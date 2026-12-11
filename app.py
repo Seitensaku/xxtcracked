@@ -1,7 +1,7 @@
 """Unified entry point for xxtcracked.
 
 Usage:
-  - Desktop (Windows Edge WebView2 + HTML frontend):
+  - Desktop (Windows Edge WebView2 / macOS WKWebView + HTML frontend):
       python app.py
   - Web-only / Termux / Mobile Server mode (pure stdlib, zero GUI deps):
       python app.py --web-only --host 127.0.0.1 --port 8765
@@ -41,7 +41,10 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
 
-    if args.web_only or os.name != "nt":
+    is_windows = os.name == "nt"
+    is_macos = sys.platform == "darwin"
+
+    if args.web_only or (not is_windows and not is_macos):
         bridge = NullBrowserBridge()
         controller = PipelineController(bridge)
         port = args.port if args.port > 0 else 8765
@@ -60,6 +63,22 @@ def main() -> int:
             while True:
                 time.sleep(1)
         except KeyboardInterrupt:
+            server.stop()
+        return 0
+
+    if is_macos:
+        # macOS Desktop mode: Native AppKit + WKWebView + Shared HTML Frontend
+        from desktop.macos_shell import MacWKWebViewBridge, launch_macos_shell
+
+        bridge = MacWKWebViewBridge()
+        controller = PipelineController(bridge)
+        server = NeoAppServer(controller, host=args.host, port=args.port)
+        ui_url = server.start()
+        log.info(f"本地 HTML 前端服务已启动 (macOS): {ui_url}")
+
+        try:
+            launch_macos_shell(bridge, controller, ui_url, on_close=server.stop)
+        finally:
             server.stop()
         return 0
 

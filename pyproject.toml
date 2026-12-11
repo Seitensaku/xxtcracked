@@ -2,9 +2,14 @@
 name = "studystudio-neo"
 version = "2.2.3"
 description = "Cross-platform StudyStudio Neo (Pure Python core + Responsive HTML UI + System WebView)"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "pywebview>=5.0; sys_platform == 'win32'",
+    "pyobjc-core; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa; sys_platform == 'darwin'",
+    "pyobjc-framework-WebKit; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz; sys_platform == 'darwin'",
 ]
 
 [project.scripts]
